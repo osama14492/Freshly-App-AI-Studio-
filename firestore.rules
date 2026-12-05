@@ -95,7 +95,7 @@ service cloud.firestore {
       && data.cafeName is string && data.cafeName.size() >= 1 && data.cafeName.size() <= 80
       && data.tagline is string && data.tagline.size() <= 160
       && data.logoPalette in ['aegean', 'lagoon', 'abyssal', 'coral_tide']
-      && (!('appTheme' in data) || data.appTheme in ['coastal_gold', 'emerald_marina', 'sunset_amber', 'midnight_velvet', 'ivory_espresso', 'coral_reef'])
+      && (!('appTheme' in data) || data.appTheme in ['coastal_gold', 'emerald_marina', 'sunset_amber', 'midnight_velvet', 'ivory_espresso', 'coral_reef', 'fresh_green', 'sky_azure', 'crimson_ruby'])
       && data.defaultCurrency in ['EGP', 'EUR', 'USD']
       && data.rateEgpPerUsd is number && data.rateEgpPerUsd > 0 && data.rateEgpPerUsd <= 10000
       && data.rateEurPerUsd is number && data.rateEurPerUsd > 0 && data.rateEurPerUsd <= 100

@@ -8,7 +8,7 @@
         "cafeName": { "type": "string", "minLength": 1, "maxLength": 80 },
         "tagline": { "type": "string", "minLength": 0, "maxLength": 160 },
         "logoPalette": { "type": "string", "enum": ["aegean", "lagoon", "abyssal", "coral_tide"] },
-        "appTheme": { "type": "string", "enum": ["coastal_gold", "emerald_marina", "sunset_amber", "midnight_velvet", "ivory_espresso", "coral_reef"] },
+        "appTheme": { "type": "string", "enum": ["coastal_gold", "emerald_marina", "sunset_amber", "midnight_velvet", "ivory_espresso", "coral_reef", "fresh_green", "sky_azure", "crimson_ruby"] },
         "defaultCurrency": { "type": "string", "enum": ["EGP", "EUR", "USD"] },
         "rateEgpPerUsd": { "type": "number" },
         "rateEurPerUsd": { "type": "number" },

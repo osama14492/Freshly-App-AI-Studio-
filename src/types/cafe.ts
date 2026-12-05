@@ -10,7 +10,10 @@ export type AppThemeId =
   | 'sunset_amber'
   | 'midnight_velvet'
   | 'ivory_espresso'
-  | 'coral_reef';
+  | 'coral_reef'
+  | 'fresh_green'
+  | 'sky_azure'
+  | 'crimson_ruby';
 
 export type OrderStatus = 'pending' | 'preparing' | 'ready' | 'served' | 'cancelled';
 
