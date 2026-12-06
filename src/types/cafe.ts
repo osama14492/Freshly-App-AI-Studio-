@@ -19,7 +19,11 @@ export type OrderStatus = 'pending' | 'preparing' | 'ready' | 'served' | 'cancel
 
 export type PaymentMethod = 'card' | 'apple_pay' | 'instapay' | 'cash';
 
-export type PaymentStatus = 'paid' | 'pending_cash' | 'refunded';
+export type PaymentStatus = 'paid' | 'pending_cash' | 'pending_gateway' | 'refunded';
+
+export type PaymentGatewayProvider = 'none' | 'paymob' | 'geidea' | 'kashier' | 'stripe';
+
+export type NfcSoftPosProvider = 'paymob_tap' | 'geidea_softpos' | 'nearpay' | 'manual_pos';
 
 export type OrderAlertTone =
   | 'maritime_bell'
@@ -51,6 +55,11 @@ export interface CafeSettings {
   qrSubtitle?: string;
   qrHeadline?: string;
   qrFooterText?: string;
+  paymentGatewayProvider?: PaymentGatewayProvider;
+  visaOnlineEnabled?: boolean;
+  nfcSoftPosEnabled?: boolean;
+  nfcSoftPosProvider?: NfcSoftPosProvider;
+  gatewayMerchantLabel?: string;
   updatedAt?: unknown;
 }
 

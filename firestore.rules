@@ -90,6 +90,7 @@ service cloud.firestore {
         'tableCount', 'thermalWidth', 'receiptFooter', 'soundAlertsEnabled', 'orderAlertTone',
         'logoUrl', 'todaysOffersTitle', 'todaysOffersSubtitle',
         'qrLogoUrl', 'qrTitle', 'qrSubtitle', 'qrHeadline', 'qrFooterText',
+        'paymentGatewayProvider', 'visaOnlineEnabled', 'nfcSoftPosEnabled', 'nfcSoftPosProvider', 'gatewayMerchantLabel',
         'updatedAt'
       ])
       && data.cafeName is string && data.cafeName.size() >= 1 && data.cafeName.size() <= 80
@@ -114,6 +115,11 @@ service cloud.firestore {
       && (!('qrSubtitle' in data) || (data.qrSubtitle is string && data.qrSubtitle.size() <= 160))
       && (!('qrHeadline' in data) || (data.qrHeadline is string && data.qrHeadline.size() <= 100))
       && (!('qrFooterText' in data) || (data.qrFooterText is string && data.qrFooterText.size() <= 160))
+      && (!('paymentGatewayProvider' in data) || data.paymentGatewayProvider in ['none', 'paymob', 'geidea', 'kashier', 'stripe'])
+      && (!('visaOnlineEnabled' in data) || data.visaOnlineEnabled is bool)
+      && (!('nfcSoftPosEnabled' in data) || data.nfcSoftPosEnabled is bool)
+      && (!('nfcSoftPosProvider' in data) || data.nfcSoftPosProvider in ['paymob_tap', 'geidea_softpos', 'nearpay', 'manual_pos'])
+      && (!('gatewayMerchantLabel' in data) || (data.gatewayMerchantLabel is string && data.gatewayMerchantLabel.size() <= 80))
       && data.updatedAt is timestamp;
     }
 
@@ -206,7 +212,7 @@ service cloud.firestore {
       && data.serviceAmount is number && data.serviceAmount >= 0 && data.serviceAmount <= 1000000
       && data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 1000000
       && data.paymentMethod in ['card', 'apple_pay', 'instapay', 'cash']
-      && data.paymentStatus in ['paid', 'pending_cash', 'refunded']
+      && data.paymentStatus in ['paid', 'pending_cash', 'pending_gateway', 'refunded']
       && data.paymentRef is string && data.paymentRef.size() <= 64
       && data.status in ['pending', 'preparing', 'ready', 'served', 'cancelled']
       && data.language in ['ar', 'en', 'fr', 'de', 'ru']
@@ -450,7 +456,7 @@ service cloud.firestore {
             && incoming().createdAt == request.time
             && (
               (incoming().paymentMethod == 'cash' && incoming().paymentStatus == 'pending_cash') ||
-              (incoming().paymentMethod != 'cash' && incoming().paymentStatus == 'paid')
+              (incoming().paymentMethod != 'cash' && incoming().paymentStatus in ['paid', 'pending_gateway'])
             )
           ) ||
           (

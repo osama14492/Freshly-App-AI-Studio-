@@ -12,6 +12,7 @@ import {
   Cloud,
   Coffee,
   Copy,
+  CreditCard,
   DollarSign,
   Download,
   Edit3,
@@ -35,6 +36,7 @@ import {
   Save,
   Search,
   Settings,
+  Share2,
   Shield,
   ShoppingCart,
   Smartphone,
@@ -68,9 +70,11 @@ import {
   LogoPalette,
   MenuCategory,
   MenuItem,
+  NfcSoftPosProvider,
   OrderAlertTone,
   OrderItem,
   OrderStatus,
+  PaymentGatewayProvider,
   PaymentMethod,
   PaymentStatus,
   ShiftReport,
@@ -101,10 +105,12 @@ import {
 } from '../utils/permissions';
 import { APP_THEMES, getAppTheme, getThemeDisplayName } from '../constants/themes';
 import {
+  ANDROID_APK_RELEASES_URL,
   ensureNativeNotificationChannel,
   getCustomerMenuQrUrl,
   getPublicAppOrigin,
   isCapacitorNative,
+  PUBLIC_STOREFRONT_ORIGIN,
   startNativeBackgroundMonitor,
 } from '../utils/capacitorBridge';
 import { preloadGoogleGsi } from '../lib/firebase';
@@ -125,6 +131,12 @@ import {
 } from '../utils/reportPrintAndExport';
 import { RoyalLagoonReconcileModal } from './RoyalLagoonReconcileModal';
 import { fetchLanInfo, LanHubInfo, NetworkMode } from '../utils/lanSync';
+import {
+  buildSoftPosHandoff,
+  detectNfcCapability,
+  fetchGatewayRuntimeStatus,
+  GatewayRuntimeStatus,
+} from '../utils/paymentGateway';
 
 const GITHUB_APK_WORKFLOW_YAML = `name: Build Updatable Android APK (FRESHLY)
 
@@ -568,6 +580,7 @@ interface AdminDashboardViewProps {
     taxAmount: number;
     paymentMethod: PaymentMethod;
     notes: string;
+    paymentRef?: string;
   }) => Promise<CafeOrder | null>;
   onSavePastOrder: (order: CafeOrder, isNew: boolean) => Promise<void>;
   onDeleteOrder: (order: CafeOrder) => Promise<void>;
@@ -837,6 +850,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [closeShiftNotes, setCloseShiftNotes] = useState<string>('');
   const [selectedShiftId, setSelectedShiftId] = useState<string | null>(null);
   const [busyShift, setBusyShift] = useState(false);
+
+  // Payment Gateway & NFC SoftPOS Status Test State
+  const [gatewayRuntimeStatus, setGatewayRuntimeStatus] = useState<GatewayRuntimeStatus | null>(null);
+  const [checkingGatewayStatus, setCheckingGatewayStatus] = useState(false);
 
   // Staff Accounts, Permissions & Audit Trail State
   const [staffUidInput, setStaffUidInput] = useState('');
@@ -2199,13 +2216,36 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           {t.markServed}
                         </button>
                       )}
-                      {canEditInvoices && order.paymentStatus === 'pending_cash' && (
-                        <button
-                          onClick={() => onUpdateOrderStatus(order, order.status, 'paid')}
-                          className="min-h-[38px] px-3 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 text-xs font-medium cursor-pointer"
-                        >
-                          {t.markPaid}
-                        </button>
+                      {canEditInvoices && (order.paymentStatus === 'pending_cash' || order.paymentStatus === 'pending_gateway') && (
+                        <>
+                          {order.paymentMethod === 'card' && order.paymentStatus === 'pending_gateway' && (() => {
+                            const handoff = buildSoftPosHandoff({
+                              provider: settings.nfcSoftPosProvider || 'paymob_tap',
+                              amount: order.totalAmount,
+                              currency: order.currency,
+                              orderNumber: order.orderNumber,
+                            });
+                            return handoff.deepLinkUrl ? (
+                              <a
+                                href={handoff.deepLinkUrl}
+                                className="min-h-[38px] px-3 rounded-lg bg-[#0284C7] text-white text-xs font-semibold flex items-center gap-1 hover:bg-[#0369A1]"
+                              >
+                                <CreditCard className="w-3.5 h-3.5" />
+                                <span>{lang === 'ar' ? 'سحب فيزا NFC' : 'Charge NFC'}</span>
+                              </a>
+                            ) : null;
+                          })()}
+                          <button
+                            onClick={() => onUpdateOrderStatus(order, order.status, 'paid')}
+                            className="min-h-[38px] px-3 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 text-xs font-medium cursor-pointer"
+                          >
+                            {order.paymentStatus === 'pending_gateway'
+                              ? lang === 'ar'
+                                ? 'تأكيد تحصيل الفيزا'
+                                : 'Confirm Card Paid'
+                              : t.markPaid}
+                          </button>
+                        </>
                       )}
                       {canEditInvoices && (
                         <button
@@ -4107,6 +4147,71 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               </button>
             </div>
 
+            {/* Direct Customer App Link & Instant Install Share Card */}
+            <div className="p-4 rounded-2xl bg-emerald-50/75 border border-emerald-200 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-extrabold text-emerald-950 flex items-center gap-1.5">
+                  <Share2 className="w-4 h-4 text-emerald-700" />
+                  <span>
+                    {lang === 'ar'
+                      ? 'لينك التطبيق المباشر للعميل (للتثبيت والطلب فوراً)'
+                      : 'Direct Customer App Link (Install & Order)'}
+                  </span>
+                </div>
+              </div>
+              <p className="text-[11px] text-emerald-900 leading-relaxed">
+                {lang === 'ar'
+                  ? 'أرسل هذا الرابط للعميل: يفتح المنيو مباشرة بدون تسجيل دخول، ويمكنه تثبيت التطبيق على هاتفه وطلب الأوردر فوراً مع بقاء كل بيانات وأسعار Firebase كما هي.'
+                  : 'Share this link with customers: opens the live menu with no login, allows instant phone app install & ordering, and keeps all Firebase prices and data intact.'}
+              </p>
+              <div className="flex items-center gap-2">
+                <code
+                  dir="ltr"
+                  className="flex-1 text-left px-2.5 py-2 rounded-lg bg-[#06283D] text-sky-100 font-mono-tabular text-[11px] truncate"
+                >
+                  {PUBLIC_STOREFRONT_ORIGIN}
+                </code>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                      navigator.clipboard.writeText(PUBLIC_STOREFRONT_ORIGIN);
+                      setCopiedUrl(true);
+                      setTimeout(() => setCopiedUrl(false), 2000);
+                    }
+                  }}
+                  className="min-h-[34px] px-3 rounded-lg bg-[#0B4F6C] text-white text-[11px] font-bold flex items-center gap-1 hover:bg-[#06283D] cursor-pointer shrink-0"
+                >
+                  {copiedUrl ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedUrl ? (lang === 'ar' ? 'تم النسخ' : 'Copied') : (lang === 'ar' ? 'نسخ الرابط' : 'Copy')}</span>
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <a
+                  href={`https://wa.me/?text=${encodeURIComponent(
+                    lang === 'ar'
+                      ? `مرحباً بكم في ${settingsDraft.cafeName} 🍹\nتصفح المنيو وحمّل التطبيق واطلب أوردرك الآن:\n${PUBLIC_STOREFRONT_ORIGIN}`
+                      : `Welcome to ${settingsDraft.cafeName} 🍹\nBrowse our menu, install the app & order now:\n${PUBLIC_STOREFRONT_ORIGIN}`
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex-1 min-h-[36px] px-3 rounded-xl bg-emerald-600 text-white text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-emerald-700"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                  <span>{lang === 'ar' ? 'مشاركة عبر واتساب' : 'Share on WhatsApp'}</span>
+                </a>
+                <a
+                  href={ANDROID_APK_RELEASES_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[36px] px-3 rounded-xl border border-emerald-300 bg-white text-emerald-900 text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-emerald-50"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>{lang === 'ar' ? 'رابط ملف APK' : 'APK Download'}</span>
+                </a>
+              </div>
+            </div>
+
             {/* Pre-Printed Table QR Linking & GitHub Pages Bridge */}
             <div className="p-4 rounded-2xl bg-[#F4FAFC] border border-sky-200 space-y-3">
               <div className="flex items-center gap-3.5">
@@ -5131,6 +5236,213 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     {lang === 'ar' ? 'تجربة إشعار الخلفية الآن' : 'Test Background Alert Now'}
                   </span>
                 </button>
+              </div>
+            </div>
+
+            {/* Visa Online Gateway & Mobile NFC SoftPOS (Tap on Phone) Settings */}
+            <div className="bg-sky-50/70 border border-sky-200 rounded-2xl p-5 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-[#0B4F6C] text-white flex items-center justify-center shrink-0">
+                    <CreditCard className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="text-sm font-bold text-[#06283D]">
+                      {lang === 'ar'
+                        ? 'بوابة الدفع بالفيزا و NFC الموبايل (Visa Gateway + SoftPOS)'
+                        : 'Visa Online Gateway & Mobile NFC SoftPOS'}
+                    </div>
+                    <p className="text-xs text-slate-600 mt-0.5">
+                      {lang === 'ar'
+                        ? 'تجهيز استقبال المدفوعات بالفيزا أونلاين أو سحب البطاقة مباشرة باللمس NFC من موبايل الكاشير.'
+                        : 'Configure online Visa checkout and Android phone Tap-on-Phone (SoftPOS) collection for the cashier.'}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={checkingGatewayStatus}
+                  onClick={async () => {
+                    setCheckingGatewayStatus(true);
+                    const status = await fetchGatewayRuntimeStatus();
+                    setGatewayRuntimeStatus(status);
+                    setCheckingGatewayStatus(false);
+                  }}
+                  className="min-h-[38px] px-3.5 rounded-xl bg-white border border-sky-300 text-[#0B4F6C] text-xs font-bold flex items-center gap-1.5 hover:bg-sky-50 cursor-pointer disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${checkingGatewayStatus ? 'animate-spin' : ''}`} />
+                  <span>
+                    {lang === 'ar' ? 'فحص جاهزية البوابة ومفاتيح السيرفر' : 'Check Server Gateway Status'}
+                  </span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="text-xs font-semibold text-slate-600 block mb-1">
+                    {lang === 'ar' ? 'مزود بوابة الفيزا الأونلاين' : 'Online Visa Gateway Provider'}
+                  </label>
+                  <select
+                    value={settingsDraft.paymentGatewayProvider || 'none'}
+                    onChange={(e) =>
+                      setSettingsDraft({
+                        ...settingsDraft,
+                        paymentGatewayProvider: e.target.value as PaymentGatewayProvider,
+                      })
+                    }
+                    className="w-full min-h-[42px] px-3 rounded-xl border border-sky-200 bg-white text-sm"
+                  >
+                    <option value="none">
+                      {lang === 'ar' ? 'غير مربوط بمفاتيح بعد (تحضير / NFC فقط)' : 'Not Linked Yet (Preparation / NFC Only)'}
+                    </option>
+                    <option value="paymob">Paymob Egypt (Accept — Visa / Mastercard / Meeza)</option>
+                    <option value="geidea">Geidea Egypt (Visa / Mastercard)</option>
+                    <option value="kashier">Kashier Egypt</option>
+                    <option value="stripe">Stripe Checkout (USD / EUR)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold text-slate-600 block mb-1">
+                    {lang === 'ar' ? 'تطبيق السحب باللمس من الموبايل (NFC SoftPOS)' : 'Cashier Mobile NFC SoftPOS App'}
+                  </label>
+                  <select
+                    value={settingsDraft.nfcSoftPosProvider || 'paymob_tap'}
+                    onChange={(e) =>
+                      setSettingsDraft({
+                        ...settingsDraft,
+                        nfcSoftPosProvider: e.target.value as NfcSoftPosProvider,
+                      })
+                    }
+                    className="w-full min-h-[42px] px-3 rounded-xl border border-sky-200 bg-white text-sm"
+                  >
+                    <option value="paymob_tap">Paymob Tap (com.paymob.softpos)</option>
+                    <option value="geidea_softpos">Geidea SoftPOS (net.geidea.softpos)</option>
+                    <option value="nearpay">NearPay SoftPOS (io.nearpay.softpos)</option>
+                    <option value="manual_pos">
+                      {lang === 'ar' ? 'ماكينة فيزا خارجية / تأكيد يدوي برقم الموافقة' : 'External Card Terminal / Manual RRN'}
+                    </option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-white border border-sky-100 cursor-pointer">
+                  <div>
+                    <div className="text-xs font-bold text-[#06283D]">
+                      {lang === 'ar' ? 'تفعيل الدفع بالفيزا للعملاء' : 'Enable Visa Payment for Customers'}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      {lang === 'ar'
+                        ? 'يتيح للعميل اختيار دفع أونلاين أو سحب باللمس على الطاولة'
+                        : 'Allows guests to choose online Visa link or NFC tap at table'}
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(settingsDraft.visaOnlineEnabled)}
+                    onChange={(e) =>
+                      setSettingsDraft({ ...settingsDraft, visaOnlineEnabled: e.target.checked })
+                    }
+                    className="w-4 h-4 accent-[#0B4F6C]"
+                  />
+                </label>
+
+                <label className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-white border border-sky-100 cursor-pointer">
+                  <div>
+                    <div className="text-xs font-bold text-[#06283D]">
+                      {lang === 'ar' ? 'تفعيل سحب الفيزا باللمس NFC من الموبايل' : 'Enable Cashier Phone NFC Tap'}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      {lang === 'ar'
+                        ? 'تشغيل نافذة NFC SoftPOS في كاشير POS عند اختيار الفيزا'
+                        : 'Opens NFC SoftPOS charge sheet inside Cashier POS'}
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settingsDraft.nfcSoftPosEnabled !== false}
+                    onChange={(e) =>
+                      setSettingsDraft({ ...settingsDraft, nfcSoftPosEnabled: e.target.checked })
+                    }
+                    className="w-4 h-4 accent-[#0B4F6C]"
+                  />
+                </label>
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-slate-600 block mb-1">
+                  {lang === 'ar' ? 'اسم التاجر على شاشة الدفع (اختياري — بدون مفاتيح سرية)' : 'Public Merchant Display Name (No Secret Keys)'}
+                </label>
+                <input
+                  type="text"
+                  maxLength={80}
+                  value={settingsDraft.gatewayMerchantLabel || ''}
+                  onChange={(e) =>
+                    setSettingsDraft({ ...settingsDraft, gatewayMerchantLabel: e.target.value })
+                  }
+                  placeholder="FRESHLY · Premier Beveridge Co"
+                  className="w-full min-h-[40px] px-3 rounded-xl border border-sky-200 bg-white text-sm"
+                />
+              </div>
+
+              {gatewayRuntimeStatus && (
+                <div
+                  className={`p-3 rounded-xl border text-xs ${
+                    gatewayRuntimeStatus.checkoutReady
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                      : 'bg-amber-50 border-amber-200 text-amber-900'
+                  }`}
+                >
+                  <div className="font-bold">
+                    {gatewayRuntimeStatus.checkoutReady
+                      ? lang === 'ar'
+                        ? `البوابة جاهزة على الخادم (${gatewayRuntimeStatus.provider})`
+                        : `Server checkout ready (${gatewayRuntimeStatus.provider})`
+                      : lang === 'ar'
+                      ? 'مسارات البوابة جاهزة، لكن مفاتيح التاجر السرية لم تُضف في إعدادات البيئة (Secrets) بعد.'
+                      : 'Gateway endpoints are ready; add merchant API keys in server Secrets to go live.'}
+                  </div>
+                  <div className="mt-1 flex flex-wrap gap-2 text-[11px]">
+                    {Object.entries(gatewayRuntimeStatus.providersStatus).map(([prov, ready]) => (
+                      <span
+                        key={prov}
+                        className={`px-2 py-0.5 rounded-md font-semibold ${
+                          ready ? 'bg-emerald-100 text-emerald-800' : 'bg-white text-slate-600 border border-slate-200'
+                        }`}
+                      >
+                        {prov}: {ready ? 'ON' : 'OFF'}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="p-3.5 rounded-xl bg-white border border-sky-100 text-[11px] text-slate-600 space-y-1.5 leading-relaxed">
+                <div className="font-bold text-[#06283D]">
+                  {lang === 'ar'
+                    ? 'الأمان والربط البنكي (EMV / PCI-DSS + Secrets):'
+                    : 'Security & Bank Compliance (EMV / PCI-DSS + Secrets):'}
+                </div>
+                <p>
+                  {lang === 'ar'
+                    ? '1) لسحب الفيزا باللمس من موبايلك: أندرويد والبنوك لا تسمح لأي تطبيق ويب بقراءة/سحب رصيد الشريحة البنكية مباشرة لأمان العميل، بل يتم فتح تطبيق SoftPOS مرخّص على هاتفك (مثل Paymob Tap أو Geidea SoftPOS) بالمبلغ المطلوب ليقرأ الكارت بالـ NFC وتأكيد الدفع هنا فوراً.'
+                    : '1) Mobile NFC Tap-on-Phone: Visa/EMV rules require a certified SoftPOS app (Paymob Tap, Geidea SoftPOS, or NearPay) on your NFC Android phone to read the encrypted chip; POS launches it with the exact total and logs the approval code.'}
+                </p>
+                <p>
+                  {lang === 'ar'
+                    ? '2) مفاتيح البوابة السرية (PAYMOB_API_KEY / PAYMOB_INTEGRATION_ID / PAYMOB_IFRAME_ID أو STRIPE_SECRET_KEY) تُحفظ في AI Studio → Settings → Secrets فقط ولا تُكتب أبداً داخل الكود أو قاعدة البيانات.'
+                    : '2) Keep private gateway keys (PAYMOB_API_KEY, PAYMOB_INTEGRATION_ID, PAYMOB_IFRAME_ID or STRIPE_SECRET_KEY) strictly inside server Secrets — never in Firestore or client code.'}
+                </p>
+                <div className="text-[10px] font-semibold text-slate-500">
+                  {(() => {
+                    const nfcCap = detectNfcCapability();
+                    return lang === 'ar'
+                      ? `حالة حساس NFC على هذا الجهاز: ${nfcCap.canProbeHardwareNfc ? 'مدعوم ومفعّل' : nfcCap.isAndroid ? 'جهاز أندرويد (يُفعّل عبر تطبيق SoftPOS أو Chrome Android)' : 'غير متاح على هذا المتصفح (يعمل على هاتف أندرويد)'}`
+                      : `Device NFC status: ${nfcCap.canProbeHardwareNfc ? 'Hardware Web NFC active' : nfcCap.isAndroid ? 'Android device (use Chrome Android or SoftPOS app)' : 'Desktop/iOS browser (use NFC Android phone for Tap-on-Phone)'}`;
+                  })()}
+                </div>
               </div>
             </div>
 
@@ -6733,6 +7045,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 >
                   <option value="paid">Paid</option>
                   <option value="pending_cash">Pending Cash</option>
+                  <option value="pending_gateway">Pending Visa / Gateway</option>
                   <option value="refunded">Refunded</option>
                 </select>
               </div>

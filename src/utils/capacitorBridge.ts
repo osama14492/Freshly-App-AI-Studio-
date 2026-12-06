@@ -97,6 +97,13 @@ export const PUBLIC_STOREFRONT_ORIGIN =
 
 export const PRINTED_MENU_QR_URL = 'https://osama14492.github.io/FRESHLY-MENU-/';
 
+export const ANDROID_APK_RELEASES_URL =
+  'https://github.com/osama14492/Freshly-App-AI-Studio-/releases/latest';
+
+export function getCustomerShareUrl(): string {
+  return PUBLIC_STOREFRONT_ORIGIN;
+}
+
 export function isCapacitorNative(): boolean {
   try {
     const cap = getCap();

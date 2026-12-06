@@ -143,6 +143,7 @@ import {
 } from './utils/audioAndAlerts';
 import { getItemName } from './components/LocalizedHelper';
 import { getItemPriceInCurrency } from './utils/currency';
+import { requestVisaCheckoutSession } from './utils/paymentGateway';
 
 type AppRoute = 'menu' | 'tracker' | 'admin' | 'support';
 
@@ -306,6 +307,7 @@ export default function App() {
 
   const [activeOrderId, setActiveOrderId] = useState<string | null>(initialTrackId);
   const [activeOrder, setActiveOrder] = useState<CafeOrder | null>(null);
+  const [pendingCheckoutUrl, setPendingCheckoutUrl] = useState<string | null>(null);
   const [receiptOrder, setReceiptOrder] = useState<CafeOrder | null>(null);
   const [externalEditingOrder, setExternalEditingOrder] = useState<CafeOrder | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -1627,6 +1629,7 @@ export default function App() {
     paymentMethod: PaymentMethod;
     discountPercent: number;
     promoCode: string;
+    visaSubMode?: 'online_gateway' | 'nfc_at_table';
   }): Promise<CafeOrder | null> => {
     const orderId = `ord_${Date.now()}_${Math.floor(100 + Math.random() * 900)}`;
     const orderNumber = `FR-${String(Math.floor(1000 + Math.random() * 9000))}`;
@@ -1650,13 +1653,46 @@ export default function App() {
     const taxAmount = Number(Math.max(0, (subtotal * (Number(settings.taxPercent) || 0)) / 100).toFixed(2));
     const serviceAmount = Number(Math.max(0, (subtotal * (Number(settings.serviceFeePercent) || 0)) / 100).toFixed(2));
     const totalAmount = Number(Math.max(0, subtotal + taxAmount + serviceAmount).toFixed(2));
-    const paymentStatus: PaymentStatus = payload.paymentMethod === 'cash' ? 'pending_cash' : 'paid';
-    const paymentRef =
+
+    let paymentStatus: PaymentStatus =
+      payload.paymentMethod === 'cash'
+        ? 'pending_cash'
+        : payload.paymentMethod === 'card'
+        ? 'pending_gateway'
+        : 'paid';
+    let paymentRef =
       payload.paymentMethod === 'cash'
         ? 'CASH-ROOM'
+        : payload.paymentMethod === 'card'
+        ? `VISA-NFC-PENDING-${Math.floor(100000 + Math.random() * 900000)}`
         : `PAY-${payload.paymentMethod.toUpperCase()}-${Math.floor(100000 + Math.random() * 900000)}`;
+
+    if (payload.paymentMethod === 'card' && payload.visaSubMode === 'online_gateway' && canUseCloud) {
+      const gatewaySession = await requestVisaCheckoutSession({
+        orderId,
+        orderNumber,
+        amount: totalAmount,
+        currency,
+        customerName: safeAlias,
+        tableNumber: safeTable,
+        preferredProvider: settings.paymentGatewayProvider,
+      });
+      if (gatewaySession?.paymentRef) {
+        paymentRef = gatewaySession.paymentRef.slice(0, 64);
+      }
+      setPendingCheckoutUrl(gatewaySession?.checkoutUrl || null);
+    } else {
+      setPendingCheckoutUrl(null);
+    }
+
     const combinedNotes = (
-      (payload.promoCode ? `[${payload.promoCode}] ` : '') + (payload.notes || '')
+      (payload.promoCode ? `[${payload.promoCode}] ` : '') +
+      (payload.paymentMethod === 'card'
+        ? payload.visaSubMode === 'online_gateway'
+          ? '[Visa Online Gateway] '
+          : '[Visa NFC at Table] '
+        : '') +
+      (payload.notes || '')
     ).slice(0, 300);
 
     const firestorePayload = {
@@ -1931,6 +1967,11 @@ export default function App() {
             ...(settings.qrSubtitle ? { qrSubtitle: settings.qrSubtitle.slice(0, 160) } : {}),
             ...(settings.qrHeadline ? { qrHeadline: settings.qrHeadline.slice(0, 100) } : {}),
             ...(settings.qrFooterText ? { qrFooterText: settings.qrFooterText.slice(0, 160) } : {}),
+            paymentGatewayProvider: settings.paymentGatewayProvider || 'none',
+            visaOnlineEnabled: Boolean(settings.visaOnlineEnabled),
+            nfcSoftPosEnabled: settings.nfcSoftPosEnabled !== false,
+            nfcSoftPosProvider: settings.nfcSoftPosProvider || 'paymob_tap',
+            gatewayMerchantLabel: (settings.gatewayMerchantLabel || '').slice(0, 80),
             updatedAt: serverTimestamp(),
           })
         );
@@ -2293,6 +2334,7 @@ export default function App() {
     taxAmount: number;
     paymentMethod: PaymentMethod;
     notes: string;
+    paymentRef?: string;
   }): Promise<CafeOrder | null> => {
     const orderId = `pos_${Date.now()}`;
     const orderNumber = `POS-${String(Math.floor(1000 + Math.random() * 9000))}`;
@@ -2302,7 +2344,9 @@ export default function App() {
     const serviceAmount = Number(((subtotal * settings.serviceFeePercent) / 100).toFixed(2));
     const totalAmount = Number((subtotal + taxAmount + serviceAmount).toFixed(2));
     const paymentStatus: PaymentStatus = payload.paymentMethod === 'cash' ? 'paid' : 'paid';
-    const paymentRef = `POS-${payload.paymentMethod.toUpperCase()}-${Math.floor(100000 + Math.random() * 900000)}`;
+    const paymentRef = (
+      payload.paymentRef || `POS-${payload.paymentMethod.toUpperCase()}-${Math.floor(100000 + Math.random() * 900000)}`
+    ).slice(0, 64);
     const notesJoined = `${payload.discountAmount > 0 ? `[Discount ${payload.discountAmount} ${payload.currency}] ` : ''}${payload.notes}`.trim().slice(0, 300);
 
     const localOrder: CafeOrder = {
@@ -3515,6 +3559,11 @@ export default function App() {
             qrSubtitle: typeof s.qrSubtitle === 'string' ? s.qrSubtitle.slice(0, 160) : '',
             qrHeadline: typeof s.qrHeadline === 'string' ? s.qrHeadline.slice(0, 100) : '',
             qrFooterText: typeof s.qrFooterText === 'string' ? s.qrFooterText.slice(0, 160) : '',
+            paymentGatewayProvider: s.paymentGatewayProvider || 'none',
+            visaOnlineEnabled: Boolean(s.visaOnlineEnabled),
+            nfcSoftPosEnabled: s.nfcSoftPosEnabled !== false,
+            nfcSoftPosProvider: s.nfcSoftPosProvider || 'paymob_tap',
+            gatewayMerchantLabel: typeof s.gatewayMerchantLabel === 'string' ? s.gatewayMerchantLabel.slice(0, 80) : '',
             updatedAt: serverTimestamp(),
           })
         );
@@ -3652,6 +3701,11 @@ export default function App() {
       qrSubtitle: typeof next.qrSubtitle === 'string' ? next.qrSubtitle.slice(0, 160) : '',
       qrHeadline: typeof next.qrHeadline === 'string' ? next.qrHeadline.slice(0, 100) : '',
       qrFooterText: typeof next.qrFooterText === 'string' ? next.qrFooterText.slice(0, 160) : '',
+      paymentGatewayProvider: next.paymentGatewayProvider || 'none',
+      visaOnlineEnabled: Boolean(next.visaOnlineEnabled),
+      nfcSoftPosEnabled: next.nfcSoftPosEnabled !== false,
+      nfcSoftPosProvider: next.nfcSoftPosProvider || 'paymob_tap',
+      gatewayMerchantLabel: typeof next.gatewayMerchantLabel === 'string' ? next.gatewayMerchantLabel.slice(0, 80) : '',
     };
 
     if (isPureDemo) {
@@ -4306,7 +4360,7 @@ export default function App() {
 
             {!isNativeApp && (
               <div>
-                <PWAInstallButton lang={lang} />
+                <PWAInstallButton lang={lang} theme={activeTheme} />
               </div>
             )}
 
@@ -4343,6 +4397,7 @@ export default function App() {
             tableNumber={tableNumber}
             onTableChange={setTableNumber}
             activeOrder={activeOrder}
+            pendingCheckoutUrl={pendingCheckoutUrl}
             onPlaceOrder={handlePlaceOrder}
             onLookupOrder={handleLookupOrder}
             onSubmitReview={handleSubmitReview}

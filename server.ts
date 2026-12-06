@@ -599,6 +599,241 @@ async function startServer(): Promise<void> {
     res.json({ ok: true, shift: normalized });
   });
 
+  // --- Server-Side Visa Payment Gateway Preparation Endpoints (secrets stay strictly in process.env) ---
+  app.get('/api/payments/gateway-status', (_req: Request, res: Response) => {
+    const envProvider = (process.env.PAYMENT_GATEWAY_PROVIDER || '').trim().toLowerCase();
+    const stripeReady = Boolean(process.env.STRIPE_SECRET_KEY?.trim());
+    const paymobReady = Boolean(
+      process.env.PAYMOB_API_KEY?.trim() &&
+        process.env.PAYMOB_INTEGRATION_ID?.trim() &&
+        process.env.PAYMOB_IFRAME_ID?.trim()
+    );
+    const geideaReady = Boolean(
+      process.env.GEIDEA_MERCHANT_PUBLIC_KEY?.trim() && process.env.GEIDEA_API_PASSWORD?.trim()
+    );
+    const kashierReady = Boolean(process.env.KASHIER_MID?.trim() && process.env.KASHIER_API_KEY?.trim());
+
+    const activeProvider =
+      envProvider ||
+      (paymobReady
+        ? 'paymob'
+        : stripeReady
+          ? 'stripe'
+          : geideaReady
+            ? 'geidea'
+            : kashierReady
+              ? 'kashier'
+              : 'none');
+
+    const checkoutReady =
+      (activeProvider === 'stripe' && stripeReady) ||
+      (activeProvider === 'paymob' && paymobReady) ||
+      (activeProvider === 'geidea' && geideaReady) ||
+      (activeProvider === 'kashier' && kashierReady);
+
+    res.json({
+      ok: true,
+      provider: activeProvider,
+      checkoutReady,
+      providersStatus: {
+        paymob: paymobReady,
+        stripe: stripeReady,
+        geidea: geideaReady,
+        kashier: kashierReady,
+      },
+    });
+  });
+
+  app.post('/api/payments/create-checkout', async (req: Request, res: Response) => {
+    try {
+      const body = (req.body || {}) as {
+        orderId?: unknown;
+        orderNumber?: unknown;
+        amount?: unknown;
+        currency?: unknown;
+        customerName?: unknown;
+        tableNumber?: unknown;
+        returnUrl?: unknown;
+        preferredProvider?: unknown;
+      };
+
+      const orderId = String(body.orderId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+      const orderNumber = String(body.orderNumber || 'FR-POS').replace(/[^\w-]/g, '').slice(0, 32);
+      const amount = Number(body.amount);
+      const currency = String(body.currency || 'EGP').toUpperCase();
+      const customerName = String(body.customerName || 'Guest').slice(0, 60);
+      const tableNumber = String(body.tableNumber || '1').slice(0, 24);
+
+      if (!Number.isFinite(amount) || amount <= 0 || amount > 1000000) {
+        res.status(400).json({ ok: false, error: 'Invalid payment amount' });
+        return;
+      }
+      if (!['EGP', 'USD', 'EUR'].includes(currency)) {
+        res.status(400).json({ ok: false, error: 'Unsupported currency' });
+        return;
+      }
+
+      let safeReturnUrl = (process.env.APP_URL || '').trim();
+      if (typeof body.returnUrl === 'string' && body.returnUrl.trim()) {
+        try {
+          const parsed = new URL(body.returnUrl.trim());
+          if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+            safeReturnUrl = parsed.toString();
+          }
+        } catch {
+          // Keep safe default
+        }
+      }
+      if (!safeReturnUrl) {
+        safeReturnUrl = 'https://ais-pre-j5zq7w5wz27pohzctxhsfr-549757089254.europe-west2.run.app/';
+      }
+
+      const stripeKey = (process.env.STRIPE_SECRET_KEY || '').trim();
+      const paymobKey = (process.env.PAYMOB_API_KEY || '').trim();
+      const paymobIntId = (process.env.PAYMOB_INTEGRATION_ID || '').trim();
+      const paymobIframeId = (process.env.PAYMOB_IFRAME_ID || '').trim();
+      const envProvider = (process.env.PAYMENT_GATEWAY_PROVIDER || '').trim().toLowerCase();
+      const reqProvider = String(body.preferredProvider || '').trim().toLowerCase();
+      const chosen = envProvider || reqProvider;
+
+      // 1) Live Paymob Egypt Accept Visa Checkout when server secrets exist
+      if ((chosen === 'paymob' || (!chosen && paymobKey)) && paymobKey && paymobIntId && paymobIframeId) {
+        const amountCents = Math.round(amount * 100);
+        const authResp = await fetch('https://accept.paymob.com/api/auth/tokens', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ api_key: paymobKey }),
+        });
+        const authJson = (await authResp.json()) as { token?: string };
+        if (!authResp.ok || !authJson.token) {
+          res.status(502).json({ ok: false, error: 'Paymob authentication failed' });
+          return;
+        }
+
+        const orderResp = await fetch('https://accept.paymob.com/api/ecommerce/orders', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            auth_token: authJson.token,
+            delivery_needed: false,
+            amount_cents: amountCents,
+            currency,
+            merchant_order_id: `${orderNumber}_${Date.now()}`,
+            items: [
+              {
+                name: `Order ${orderNumber} (Table ${tableNumber})`,
+                amount_cents: amountCents,
+                description: 'FRESHLY Beverage Order',
+                quantity: 1,
+              },
+            ],
+          }),
+        });
+        const orderJson = (await orderResp.json()) as { id?: number };
+        if (!orderResp.ok || !orderJson.id) {
+          res.status(502).json({ ok: false, error: 'Paymob order registration failed' });
+          return;
+        }
+
+        const keyResp = await fetch('https://accept.paymob.com/api/acceptance/payment_keys', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            auth_token: authJson.token,
+            amount_cents: amountCents,
+            expiration: 3600,
+            order_id: orderJson.id,
+            currency,
+            integration_id: Number(paymobIntId),
+            billing_data: {
+              apartment: 'NA',
+              email: 'guest@freshly.local',
+              floor: 'NA',
+              first_name: customerName || 'Guest',
+              street: `Table ${tableNumber}`,
+              building: 'NA',
+              phone_number: '+201000000000',
+              shipping_method: 'NA',
+              postal_code: 'NA',
+              city: 'Hurghada',
+              country: 'EG',
+              last_name: 'FRESHLY',
+              state: 'NA',
+            },
+          }),
+        });
+        const keyJson = (await keyResp.json()) as { token?: string };
+        if (!keyResp.ok || !keyJson.token) {
+          res.status(502).json({ ok: false, error: 'Paymob payment key failed' });
+          return;
+        }
+
+        const checkoutUrl = `https://accept.paymob.com/api/acceptance/iframes/${encodeURIComponent(paymobIframeId)}?payment_token=${encodeURIComponent(keyJson.token)}`;
+        res.json({
+          ok: true,
+          mode: 'live_checkout',
+          provider: 'paymob',
+          checkoutUrl,
+          gatewayOrderId: String(orderJson.id),
+          paymentRef: `PAYMOB-${orderJson.id}`,
+        });
+        return;
+      }
+
+      // 2) Live Stripe Visa Checkout when STRIPE_SECRET_KEY exists in server env
+      if ((chosen === 'stripe' || (!chosen && stripeKey)) && stripeKey) {
+        const unitAmount = Math.round(amount * 100);
+        const sep = safeReturnUrl.includes('?') ? '&' : '?';
+        const form = new URLSearchParams();
+        form.set('mode', 'payment');
+        form.set('payment_method_types[0]', 'card');
+        form.set('line_items[0][price_data][currency]', currency.toLowerCase());
+        form.set('line_items[0][price_data][product_data][name]', `FRESHLY Order ${orderNumber} · Table ${tableNumber}`);
+        form.set('line_items[0][price_data][unit_amount]', String(unitAmount));
+        form.set('line_items[0][quantity]', '1');
+        form.set('success_url', `${safeReturnUrl}${sep}paidOrder=${encodeURIComponent(orderNumber)}&gateway=stripe`);
+        form.set('cancel_url', `${safeReturnUrl}${sep}cancelledOrder=${encodeURIComponent(orderNumber)}`);
+        if (orderId) form.set('metadata[orderId]', orderId);
+        form.set('metadata[orderNumber]', orderNumber);
+
+        const stripeResp = await fetch('https://api.stripe.com/v1/checkout/sessions', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${stripeKey}`,
+            'Content-Type': 'application/x-www-form-urlencoded',
+          },
+          body: form.toString(),
+        });
+        const stripeJson = (await stripeResp.json()) as { id?: string; url?: string; error?: { message?: string } };
+        if (!stripeResp.ok || !stripeJson.url) {
+          res.status(502).json({ ok: false, error: stripeJson.error?.message || 'Stripe checkout failed' });
+          return;
+        }
+        res.json({
+          ok: true,
+          mode: 'live_checkout',
+          provider: 'stripe',
+          checkoutUrl: stripeJson.url,
+          gatewayOrderId: stripeJson.id || '',
+          paymentRef: `STRIPE-${(stripeJson.id || orderNumber).slice(-10).toUpperCase()}`,
+        });
+        return;
+      }
+
+      // 3) Pre-activation / Cashier SoftPOS fallback when gateway secret keys are not yet configured in Secrets
+      res.json({
+        ok: true,
+        mode: 'pending_gateway_keys',
+        provider: chosen || 'none',
+        checkoutUrl: null,
+        paymentRef: `VISA-GW-PENDING-${Math.floor(100000 + Math.random() * 900000)}`,
+      });
+    } catch (err) {
+      console.error('Create checkout error:', err);
+      res.status(500).json({ ok: false, error: 'Payment gateway preparation error' });
+    }
+  });
+
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

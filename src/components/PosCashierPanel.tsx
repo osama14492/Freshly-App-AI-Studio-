@@ -15,10 +15,13 @@ import {
   Search,
   Settings,
   ShoppingCart,
+  Smartphone,
   Star,
   Tag,
   Trash2,
   Wallet,
+  Wifi,
+  X,
 } from 'lucide-react';
 import {
   CafeOrder,
@@ -35,6 +38,12 @@ import { formatMoney, getAllCurrencyEquivalents, getItemPriceInCurrency } from '
 import { getCategoryName, getItemName, resolveAssetUrl } from './LocalizedHelper';
 import { CoastalLogo } from './CoastalLogo';
 import { getAppTheme } from '../constants/themes';
+import {
+  buildSoftPosHandoff,
+  detectNfcCapability,
+  probeWebNfcTap,
+  requestVisaCheckoutSession,
+} from '../utils/paymentGateway';
 
 interface PosCartLine {
   item: MenuItem;
@@ -58,6 +67,7 @@ interface PosCashierPanelProps {
     taxAmount: number;
     paymentMethod: PaymentMethod;
     notes: string;
+    paymentRef?: string;
   }) => Promise<CafeOrder | null>;
   onOpenReceipt: (order: CafeOrder) => void;
   onNavigateTab: (tab: 'orders' | 'analytics' | 'settings') => void;
@@ -102,6 +112,16 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [lastCompletedOrder, setLastCompletedOrder] = useState<CafeOrder | null>(null);
   const [now, setNow] = useState<Date>(() => new Date());
+  const [visaModalOpen, setVisaModalOpen] = useState(false);
+  const [softPosProvider, setSoftPosProvider] = useState(
+    settings.nfcSoftPosProvider || 'paymob_tap'
+  );
+  const [visaApprovalCode, setVisaApprovalCode] = useState('');
+  const [nfcProbing, setNfcProbing] = useState(false);
+  const [nfcStatusMsg, setNfcStatusMsg] = useState<string | null>(null);
+  const [gatewayCheckoutUrl, setGatewayCheckoutUrl] = useState<string | null>(null);
+  const [creatingGatewayLink, setCreatingGatewayLink] = useState(false);
+  const nfcCapability = useMemo(() => detectNfcCapability(), []);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 30000);
@@ -173,7 +193,12 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
   const grandTotal = Number((netSubtotal + taxValue + serviceValue).toFixed(2));
   const equivalents = getAllCurrencyEquivalents(grandTotal, currency, settings);
 
-  const submitOrder = async (method: PaymentMethod, openReceiptAfter = false) => {
+  const submitOrder = async (
+    method: PaymentMethod,
+    openReceiptAfter = false,
+    customRef?: string,
+    customNotes?: string
+  ) => {
     if (cart.length === 0 || submitting) return;
     setSubmitting(true);
     try {
@@ -190,19 +215,103 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
         discountAmount: safeDiscount,
         taxAmount: taxValue,
         paymentMethod: method,
-        notes: 'POS Cashier',
+        notes: customNotes || 'POS Cashier',
+        ...(customRef ? { paymentRef: customRef } : {}),
       });
       if (created) {
         setLastCompletedOrder(created);
         setCart([]);
         setDiscountInput(0);
         setCustomTaxOverride(null);
+        setVisaApprovalCode('');
+        setNfcStatusMsg(null);
+        setGatewayCheckoutUrl(null);
+        setVisaModalOpen(false);
         if (openReceiptAfter) {
           onOpenReceipt(created);
         }
       }
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleOpenVisaNfcModal = () => {
+    setSelectedPayment('card');
+    setSoftPosProvider(settings.nfcSoftPosProvider || 'paymob_tap');
+    setNfcStatusMsg(null);
+    setGatewayCheckoutUrl(null);
+    setVisaModalOpen(true);
+  };
+
+  const handleProbePhoneNfc = async () => {
+    setNfcProbing(true);
+    setNfcStatusMsg(
+      lang === 'ar'
+        ? 'قرّب بطاقة الفيزا من ظهر الهاتف الآن لاختبار حساس الـ NFC...'
+        : 'Hold the Visa card behind your phone now to test NFC contactless detection...'
+    );
+    try {
+      const res = await probeWebNfcTap(12000);
+      if (res.ok) {
+        setNfcStatusMsg(
+          lang === 'ar'
+            ? 'تم استشعار البطاقة اللاتلامسية عبر NFC بنجاح! افتح تطبيق SoftPOS المعتمد أدناه لتنفيذ الخصم البنكي المشفّر وأدخل رقم الموافقة.'
+            : 'Contactless Visa card detected via phone NFC! Open your licensed SoftPOS app below to authorize the EMV charge and enter the approval code.'
+        );
+      } else if (res.errorType === 'unsupported') {
+        setNfcStatusMsg(
+          lang === 'ar'
+            ? 'متصفح هذا الجهاز لا يدعم Web NFC المباشر — استخدم زر فتح تطبيق SoftPOS بالأسفل للسحب مباشرة عبر NFC الموبايل.'
+            : 'Browser Web NFC is unavailable here — launch your licensed Android SoftPOS app below to tap-to-pay.'
+        );
+      } else if (res.errorType === 'permission_denied') {
+        setNfcStatusMsg(
+          lang === 'ar'
+            ? 'يرجى تفعيل صلاحية NFC من إعدادات الهاتف والمتصفح.'
+            : 'Please enable NFC permission in phone & browser settings.'
+        );
+      } else {
+        setNfcStatusMsg(
+          lang === 'ar'
+            ? 'لم يتم رصد بطاقة خلال المهلة — تأكد من تشغيل NFC في الهاتف أو افتح تطبيق SoftPOS مباشرة.'
+            : 'No card tapped within timeout — ensure phone NFC is ON or open your SoftPOS app directly.'
+        );
+      }
+    } finally {
+      setNfcProbing(false);
+    }
+  };
+
+  const handlePrepareGatewayCheckout = async () => {
+    if (cart.length === 0 || creatingGatewayLink) return;
+    setCreatingGatewayLink(true);
+    try {
+      const res = await requestVisaCheckoutSession({
+        orderId: `pos_${Date.now()}`,
+        orderNumber: `POS-${Math.floor(1000 + Math.random() * 9000)}`,
+        amount: grandTotal,
+        currency,
+        customerName: tableNumber.trim() ? `${t.roomLabel} ${tableNumber.trim()}` : 'POS Guest',
+        tableNumber: tableNumber.trim() || 'POS',
+        preferredProvider: settings.paymentGatewayProvider,
+      });
+      if (res?.checkoutUrl) {
+        setGatewayCheckoutUrl(res.checkoutUrl);
+        setNfcStatusMsg(
+          lang === 'ar'
+            ? `تم تجهيز رابط الدفع عبر بوابة ${res.provider.toUpperCase()} بنجاح.`
+            : `Live ${res.provider.toUpperCase()} Visa checkout link ready.`
+        );
+      } else {
+        setNfcStatusMsg(
+          lang === 'ar'
+            ? 'البوابة مهيأة بالكود وجاهزة — أضف مفاتيح التاجر (Paymob / Stripe / Geidea) في إعدادات الخادم Secrets لتوليد روابط دفع فورية، أو اسحب عبر SoftPOS NFC.'
+            : 'Gateway server routes are ready — add your merchant API keys in server Secrets for instant checkout URLs, or collect via NFC SoftPOS.'
+        );
+      }
+    } finally {
+      setCreatingGatewayLink(false);
     }
   };
 
@@ -778,14 +887,12 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
 
           <button
             type="button"
-            onClick={() => {
-              setSelectedPayment('card');
-              if (cart.length > 0) submitOrder('card', true);
-            }}
-            className="min-h-[48px] px-3 rounded-xl bg-gradient-to-b from-[#1D6CE0] to-[#0F479C] text-white border border-sky-200/50 text-xs font-extrabold flex items-center justify-center gap-1.5 hover:brightness-110 cursor-pointer shadow"
+            disabled={cart.length === 0 || submitting}
+            onClick={handleOpenVisaNfcModal}
+            className="min-h-[48px] px-3 rounded-xl bg-gradient-to-b from-[#1D6CE0] to-[#0F479C] text-white border border-sky-200/50 text-xs font-extrabold flex items-center justify-center gap-1.5 hover:brightness-110 disabled:opacity-50 cursor-pointer shadow"
           >
             <CreditCard className="w-4 h-4" />
-            <span>{t.payByVisa}</span>
+            <span>{lang === 'ar' ? 'فيزا / NFC موبايل' : t.payByVisa}</span>
           </button>
 
           <button
@@ -799,6 +906,224 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Visa Gateway & Mobile NFC SoftPOS (Tap on Phone) Charge Modal */}
+      {visaModalOpen && (() => {
+        const handoff = buildSoftPosHandoff({
+          provider: softPosProvider,
+          amount: grandTotal,
+          currency,
+          orderNumber: `POS-${tableNumber || '01'}`,
+        });
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 backdrop-blur-sm p-4 overflow-y-auto">
+            <div className="w-full max-w-lg rounded-3xl bg-white border-2 border-sky-200 shadow-2xl overflow-hidden my-auto">
+              <div className="px-5 py-4 bg-gradient-to-r from-[#0F479C] to-[#1D6CE0] text-white flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <CreditCard className="w-5 h-5 text-sky-200" />
+                  <div>
+                    <h3 className="text-sm sm:text-base font-extrabold">
+                      {lang === 'ar'
+                        ? 'تحصيل بالفيزا · NFC Tap-on-Phone & بوابة الدفع'
+                        : 'Visa Card Charge · Mobile NFC SoftPOS & Gateway'}
+                    </h3>
+                    {settings.gatewayMerchantLabel && (
+                      <div className="text-[11px] text-sky-100">{settings.gatewayMerchantLabel}</div>
+                    )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setVisaModalOpen(false)}
+                  className="p-2 rounded-lg text-white/85 hover:bg-white/15 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4 text-start">
+                <div className="rounded-2xl bg-[#F4FAFC] border border-sky-200 p-4 flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs text-slate-500">
+                      {lang === 'ar' ? 'المبلغ المطلوب سحبه من الفيزا' : 'Visa Charge Amount'}
+                    </div>
+                    <div className="text-2xl font-extrabold text-[#05384C] tabular-nums mt-0.5">
+                      {formatMoney(grandTotal, currency, lang)}
+                    </div>
+                  </div>
+                  <div className="text-end">
+                    <span
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                        nfcCapability.canProbeHardwareNfc
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-sky-100 text-sky-800'
+                      }`}
+                    >
+                      <Wifi className="w-3.5 h-3.5" />
+                      <span>
+                        {nfcCapability.canProbeHardwareNfc
+                          ? lang === 'ar'
+                            ? 'حساس NFC جاهز'
+                            : 'NFC Sensor Ready'
+                          : nfcCapability.isAndroid
+                            ? lang === 'ar'
+                              ? 'وضع SoftPOS للأندرويد'
+                              : 'Android SoftPOS Mode'
+                            : lang === 'ar'
+                              ? 'جهاز بدون Web NFC'
+                              : 'No Web NFC'}
+                      </span>
+                    </span>
+                  </div>
+                </div>
+
+                {/* SoftPOS App Selector */}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-[#06283D] block">
+                    {lang === 'ar'
+                      ? 'تطبيق السحب عبر NFC على موبايلك (Tap on Phone / SoftPOS)'
+                      : 'Mobile NFC SoftPOS App (Tap on Phone)'}
+                  </label>
+                  <select
+                    value={softPosProvider}
+                    onChange={(e) => setSoftPosProvider(e.target.value as typeof softPosProvider)}
+                    className="w-full min-h-[40px] px-3 rounded-xl border border-sky-200 bg-white text-xs font-semibold text-[#06283D]"
+                  >
+                    <option value="paymob_tap">Paymob Tap (مصر - سحب باللمس NFC)</option>
+                    <option value="geidea_softpos">Geidea SoftPOS (جيديا NFC)</option>
+                    <option value="nearpay">NearPay SoftPOS (NFC)</option>
+                    <option value="manual_pos">ماكينة فيزا خارجية / تأكيد يدوي</option>
+                  </select>
+                  <p className="text-[11px] text-slate-600 leading-relaxed">
+                    {lang === 'ar'
+                      ? 'ملاحظة بنكية (PCI/EMV): السحب الفعلي من شريحة الفيزا عبر NFC يتطلب تطبيق SoftPOS مرخص من البنك/البوابة على موبايل الأندرويد (مثل Paymob Tap أو Geidea) لإتمام التشفير البنكي.'
+                      : 'PCI/EMV Security: Live contactless Visa debiting executes inside your licensed SoftPOS app (Paymob Tap / Geidea / NearPay) and returns the approval code here.'}
+                  </p>
+                </div>
+
+                {/* Action buttons: Open SoftPOS App + Probe NFC + Create Gateway Link */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {handoff.deepLinkUrl && (
+                    <a
+                      href={handoff.deepLinkUrl}
+                      className="min-h-[42px] px-3 rounded-xl bg-emerald-600 text-white text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-emerald-700"
+                    >
+                      <Smartphone className="w-4 h-4" />
+                      <span>
+                        {lang === 'ar'
+                          ? 'فتح تطبيق SoftPOS للسحب بـ NFC'
+                          : 'Launch SoftPOS NFC Tap'}
+                      </span>
+                    </a>
+                  )}
+                  {nfcCapability.canProbeHardwareNfc && (
+                    <button
+                      type="button"
+                      disabled={nfcProbing}
+                      onClick={handleProbePhoneNfc}
+                      className="min-h-[42px] px-3 rounded-xl border border-sky-300 bg-sky-50 text-[#05384C] text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-sky-100 cursor-pointer disabled:opacity-60"
+                    >
+                      <Wifi className="w-4 h-4 text-[#0284C7]" />
+                      <span>
+                        {nfcProbing
+                          ? lang === 'ar'
+                            ? 'بانتظار لمس الكارت...'
+                            : 'Tap Card Behind Phone...'
+                          : lang === 'ar'
+                            ? 'اختبار حساس NFC الموبايل'
+                            : 'Test Phone NFC Sensor'}
+                      </span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={creatingGatewayLink}
+                    onClick={handlePrepareGatewayCheckout}
+                    className="min-h-[42px] px-3 rounded-xl border border-sky-200 bg-white text-[#0B4F6C] text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-sky-50 cursor-pointer disabled:opacity-60"
+                  >
+                    <CreditCard className="w-4 h-4" />
+                    <span>
+                      {creatingGatewayLink
+                        ? lang === 'ar'
+                          ? 'جاري تجهيز البوابة...'
+                          : 'Preparing Gateway...'
+                        : lang === 'ar'
+                          ? 'توليد رابط دفع بوابة أونلاين'
+                          : 'Create Online Gateway Link'}
+                    </span>
+                  </button>
+                </div>
+
+                {nfcStatusMsg && (
+                  <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 text-xs text-[#06283D] space-y-2">
+                    <div>{nfcStatusMsg}</div>
+                    {gatewayCheckoutUrl && (
+                      <a
+                        href={gatewayCheckoutUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0F479C] text-white font-bold text-xs"
+                      >
+                        <span>{lang === 'ar' ? 'فتح صفحة الدفع الآمنة بالفيزا' : 'Open Secure Visa Checkout'}</span>
+                      </a>
+                    )}
+                  </div>
+                )}
+
+                <div>
+                  <label className="text-xs font-semibold text-[#06283D] block mb-1">
+                    {lang === 'ar'
+                      ? 'رقم الموافقة المرجعي / RRN (اختياري بعد السحب)'
+                      : 'Approval / RRN Reference Code (optional)'}
+                  </label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    maxLength={32}
+                    value={visaApprovalCode}
+                    onChange={(e) => setVisaApprovalCode(e.target.value)}
+                    placeholder="RRN / Auth Code e.g. 618492"
+                    className="w-full min-h-[40px] px-3 rounded-xl border border-sky-200 bg-[#F4FAFC] text-xs font-mono-tabular text-[#06283D]"
+                  />
+                </div>
+
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => {
+                      const cleanCode = visaApprovalCode.trim().replace(/[^\w-]/g, '').slice(0, 24);
+                      const customRef = cleanCode
+                        ? `VISA-NFC-${cleanCode}`
+                        : `VISA-NFC-${Math.floor(100000 + Math.random() * 900000)}`;
+                      const customNotes = `POS Visa (${softPosProvider})${cleanCode ? ` · Auth ${cleanCode}` : ''}`;
+                      submitOrder('card', true, customRef, customNotes);
+                    }}
+                    className="flex-1 min-h-[46px] px-4 rounded-xl bg-gradient-to-b from-[#1D6CE0] to-[#0F479C] text-white text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 hover:brightness-110 disabled:opacity-50 cursor-pointer shadow-md"
+                  >
+                    <Check className="w-4 h-4 stroke-[3]" />
+                    <span>
+                      {lang === 'ar'
+                        ? 'تأكيد تحصيل الفيزا وطباعة الفاتورة'
+                        : 'Confirm Visa Paid & Print Bill'}
+                    </span>
+                  </button>
+                  {handoff.playStoreUrl && (
+                    <a
+                      href={handoff.playStoreUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[46px] px-3 rounded-xl border border-sky-200 text-xs font-bold text-[#0B4F6C] flex items-center justify-center hover:bg-sky-50 whitespace-nowrap"
+                    >
+                      {lang === 'ar' ? 'تثبيت SoftPOS' : 'Get SoftPOS'}
+                    </a>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

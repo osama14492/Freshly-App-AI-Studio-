@@ -43,6 +43,7 @@ import { getCategoryName, getDealTitle, getItemDesc, getItemName, resolveAssetUr
 import { CoastalLogo } from './CoastalLogo';
 import { getAppTheme } from '../constants/themes';
 import { getCustomerMenuQrUrl } from '../utils/capacitorBridge';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface CustomerMenuViewProps {
   lang: Language;
@@ -65,7 +66,9 @@ interface CustomerMenuViewProps {
     paymentMethod: PaymentMethod;
     discountPercent: number;
     promoCode: string;
+    visaSubMode?: 'online_gateway' | 'nfc_at_table';
   }) => Promise<CafeOrder | null>;
+  pendingCheckoutUrl?: string | null;
   onLookupOrder: (orderId: string) => Promise<void>;
   onSubmitReview: (payload: {
     itemId: string;
@@ -99,6 +102,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
   onTableChange,
   activeOrder,
   onPlaceOrder,
+  pendingCheckoutUrl = null,
   onLookupOrder,
   onSubmitReview,
   onOpenReceipt,
@@ -127,6 +131,9 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
   const [customerAlias, setCustomerAlias] = useState('');
   const [orderNotes, setOrderNotes] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('card');
+  const [visaSubMode, setVisaSubMode] = useState<'nfc_at_table' | 'online_gateway'>(
+    settings.visaOnlineEnabled ? 'online_gateway' : 'nfc_at_table'
+  );
   const [cardLast4, setCardLast4] = useState('4242');
   const [promoInput, setPromoInput] = useState('');
   const [appliedDeal, setAppliedDeal] = useState<ExclusiveDeal | null>(null);
@@ -316,11 +323,14 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
         customerAlias: customerAlias.trim() || `${t.roomLabel} ${cleanRoom}`,
         notes:
           paymentMethod === 'card'
-            ? `${orderNotes ? orderNotes + ' · ' : ''}Card ****${cardLast4}`
+            ? `${orderNotes ? orderNotes + ' · ' : ''}${
+                visaSubMode === 'online_gateway' ? 'Visa Online Gateway' : 'Visa NFC SoftPOS'
+              }${cardLast4 ? ` ****${cardLast4}` : ''}`
             : orderNotes.trim(),
         paymentMethod,
         discountPercent: appliedDeal ? appliedDeal.discountPercent : 0,
         promoCode: appliedDeal ? appliedDeal.promoCode : '',
+        visaSubMode: paymentMethod === 'card' ? visaSubMode : undefined,
       });
       if (created) {
         setCart([]);
@@ -443,10 +453,41 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                     {formatMoney(activeOrder.totalAmount, activeOrder.currency, lang)}
                   </div>
                   <div className="text-xs text-slate-500">
-                    {activeOrder.paymentMethod.toUpperCase()} · {activeOrder.paymentStatus}
+                    {activeOrder.paymentMethod.toUpperCase()} ·{' '}
+                    {activeOrder.paymentStatus === 'pending_gateway'
+                      ? lang === 'ar'
+                        ? 'بانتظار السحب بالفيزا / البوابة'
+                        : 'Pending Visa / NFC'
+                      : activeOrder.paymentStatus}
                   </div>
                 </div>
               </div>
+
+              {pendingCheckoutUrl && activeOrder.paymentStatus === 'pending_gateway' && (
+                <div className="p-4 rounded-2xl bg-sky-50 border border-sky-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="text-xs text-[#05384C]">
+                    <div className="font-bold">
+                      {lang === 'ar'
+                        ? 'بوابة الدفع بالفيزا جاهزة لإتمام السداد'
+                        : 'Secure Visa Payment Gateway Ready'}
+                    </div>
+                    <div className="text-slate-600 mt-0.5">
+                      {lang === 'ar'
+                        ? 'اضغط الزر لإتمام الدفع بالفيزا بأمان، وسيصل إشعار التأكيد للكاشير.'
+                        : 'Tap to complete your Visa payment securely via the payment gateway.'}
+                    </div>
+                  </div>
+                  <a
+                    href={pendingCheckoutUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="min-h-[42px] px-4 rounded-xl bg-[#0F479C] text-white text-xs font-extrabold flex items-center justify-center gap-2 hover:brightness-110 shrink-0"
+                  >
+                    <CreditCard className="w-4 h-4" />
+                    <span>{lang === 'ar' ? 'ادفع بالفيزا الآن' : 'Pay by Visa Now'}</span>
+                  </a>
+                </div>
+              )}
 
               {activeOrder.status !== 'cancelled' && (
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -628,6 +669,8 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                   <BellRing className="w-3.5 h-3.5" style={{ color: theme.secondaryHex }} />
                   <span>{alertsEnabled ? t.alertsActive : t.enableAlerts}</span>
                 </button>
+
+                <PWAInstallButton lang={lang} variant="hero" theme={theme} />
               </div>
             </div>
           </div>
@@ -1309,16 +1352,52 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                     </div>
 
                     {paymentMethod === 'card' && (
-                      <div className="p-3 rounded-xl bg-[#F4FAFC] border border-sky-100 flex items-center justify-between gap-2 text-xs">
-                        <span className="text-slate-600">Visa / Mastercard</span>
-                        <input
-                          type="text"
-                          maxLength={4}
-                          value={cardLast4}
-                          onChange={(e) => setCardLast4(e.target.value.replace(/\D/g, ''))}
-                          aria-label="Card last 4 digits"
-                          className="w-20 px-2 py-1 rounded border border-sky-200 bg-white text-center font-mono-tabular"
-                        />
+                      <div className="p-3 rounded-xl bg-[#F4FAFC] border border-sky-200 space-y-2.5 text-xs">
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setVisaSubMode('nfc_at_table')}
+                            className={`min-h-[38px] px-2.5 rounded-lg border text-[11px] font-bold cursor-pointer transition-colors ${
+                              visaSubMode === 'nfc_at_table'
+                                ? 'bg-[#0F479C] text-white border-[#0F479C]'
+                                : 'bg-white text-[#05384C] border-sky-200 hover:bg-sky-50'
+                            }`}
+                          >
+                            {lang === 'ar'
+                              ? 'فيزا باللمس NFC (عند الكاشير)'
+                              : 'Visa NFC Tap (Cashier Phone)'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setVisaSubMode('online_gateway')}
+                            className={`min-h-[38px] px-2.5 rounded-lg border text-[11px] font-bold cursor-pointer transition-colors ${
+                              visaSubMode === 'online_gateway'
+                                ? 'bg-[#0F479C] text-white border-[#0F479C]'
+                                : 'bg-white text-[#05384C] border-sky-200 hover:bg-sky-50'
+                            }`}
+                          >
+                            {lang === 'ar' ? 'فيزا أونلاين (بوابة الدفع)' : 'Visa Online Gateway'}
+                          </button>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-slate-600 text-[11px]">
+                            {visaSubMode === 'nfc_at_table'
+                              ? lang === 'ar'
+                                ? 'سيصل الطلب للكاشير للسحب عبر NFC من الموبايل'
+                                : 'Cashier will tap your Visa card via mobile NFC SoftPOS'
+                              : lang === 'ar'
+                                ? 'آخر 4 أرقام بالبطاقة (اختياري للمرجع)'
+                                : 'Last 4 digits (optional reference)'}
+                          </span>
+                          <input
+                            type="text"
+                            maxLength={4}
+                            value={cardLast4}
+                            onChange={(e) => setCardLast4(e.target.value.replace(/\D/g, ''))}
+                            aria-label="Card last 4 digits"
+                            className="w-16 px-2 py-1 rounded border border-sky-200 bg-white text-center font-mono-tabular"
+                          />
+                        </div>
                       </div>
                     )}
                   </div>

@@ -27,6 +27,11 @@
         "qrSubtitle": { "type": "string", "maxLength": 160 },
         "qrHeadline": { "type": "string", "maxLength": 100 },
         "qrFooterText": { "type": "string", "maxLength": 160 },
+        "paymentGatewayProvider": { "type": "string", "enum": ["none", "paymob", "geidea", "kashier", "stripe"] },
+        "visaOnlineEnabled": { "type": "boolean" },
+        "nfcSoftPosEnabled": { "type": "boolean" },
+        "nfcSoftPosProvider": { "type": "string", "enum": ["paymob_tap", "geidea_softpos", "nearpay", "manual_pos"] },
+        "gatewayMerchantLabel": { "type": "string", "maxLength": 80 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
@@ -142,7 +147,7 @@
         "serviceAmount": { "type": "number" },
         "totalAmount": { "type": "number" },
         "paymentMethod": { "type": "string", "enum": ["card", "apple_pay", "instapay", "cash"] },
-        "paymentStatus": { "type": "string", "enum": ["paid", "pending_cash", "refunded"] },
+        "paymentStatus": { "type": "string", "enum": ["paid", "pending_cash", "pending_gateway", "refunded"] },
         "paymentRef": { "type": "string", "maxLength": 64 },
         "status": { "type": "string", "enum": ["pending", "preparing", "ready", "served", "cancelled"] },
         "language": { "type": "string", "enum": ["ar", "en", "fr", "de", "ru"] },
