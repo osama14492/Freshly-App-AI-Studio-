@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { CheckCircle2, Headphones, LifeBuoy, Send } from 'lucide-react';
+import { CheckCircle2, Headphones, LifeBuoy, Mail, Phone, Send } from 'lucide-react';
 import { Language, SupportTicket } from '../types/cafe';
 import { TRANSLATIONS } from '../i18n/translations';
 
@@ -70,6 +70,23 @@ export const SupportAndMobileView: React.FC<SupportAndMobileViewProps> = ({
             <h2 className="text-lg font-bold text-[#06283D]">{t.supportTitle}</h2>
             <p className="text-xs text-slate-500">{t.supportSub}</p>
           </div>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center gap-2.5">
+          <a
+            href="mailto:okamel441@gmail.com"
+            className="min-h-[40px] px-3.5 rounded-xl bg-sky-50 border border-sky-200 text-xs font-semibold text-[#06283D] inline-flex items-center gap-2 hover:bg-sky-100"
+          >
+            <Mail className="w-3.5 h-3.5 text-[#0284C7]" />
+            <span dir="ltr" className="font-mono-tabular">okamel441@gmail.com</span>
+          </a>
+          <a
+            href="tel:+201119843222"
+            className="min-h-[40px] px-3.5 rounded-xl bg-sky-50 border border-sky-200 text-xs font-semibold text-[#06283D] inline-flex items-center gap-2 hover:bg-sky-100"
+          >
+            <Phone className="w-3.5 h-3.5 text-[#0284C7]" />
+            <span dir="ltr" className="font-mono-tabular">+201119843222</span>
+          </a>
         </div>
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">

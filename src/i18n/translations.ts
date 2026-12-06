@@ -273,6 +273,19 @@ export interface Translations {
   networkStatusOnline: string;
   networkStatusLan: string;
   networkStatusOffline: string;
+  contactSectionTitle: string;
+  contactEmailLabel: string;
+  contactPhoneLabel: string;
+  policyTitle: string;
+  policyIntro: string;
+  policyEligibleTitle: string;
+  policyEligibleSub: string;
+  policyEligibleItems: string[];
+  policyIneligibleTitle: string;
+  policyIneligibleItems: string[];
+  policyNotesTitle: string;
+  policyNotesItems: string[];
+  policyClosing: string;
 }
 
 export const TRANSLATIONS: Record<Language, Translations> = {
@@ -541,6 +554,30 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     networkStatusOnline: 'متصل بالإنترنت',
     networkStatusLan: 'شبكة داخلية (LAN)',
     networkStatusOffline: 'بدون إنترنت (محلي)',
+    contactSectionTitle: 'بيانات التواصل',
+    contactEmailLabel: 'البريد الإلكتروني',
+    contactPhoneLabel: 'رقم الهاتف / واتساب',
+    policyTitle: 'سياسة الاستبدال والاسترجاع',
+    policyIntro: 'عملاؤنا الكرام، نحرص في فريشلي دائماً على تقديم منتجات طازجة بأعلى جودة. ونظراً لطبيعة منتجاتنا الطازجة وسريعة التلف، يُرجى مراعاة الآتي:',
+    policyEligibleTitle: '1. حالات الاستبدال أو الاسترجاع الفوري:',
+    policyEligibleSub: 'يحق للعميل استبدال المشروب أو استرداد قيمته بالكامل فوراً في الحالات التالية فقط:',
+    policyEligibleItems: [
+      'وجود خطأ في تحضير الطلب (نوع العصير، الحجم، أو الإضافات مثل السكر).',
+      'وجود أي تغير في جودة المنتج أو صلاحيته عند الاستلام.',
+      'وجود عيب في تغليف العبوة أدى لتلفها قبل الاستلام.',
+    ],
+    policyIneligibleTitle: '2. حالات لا يُسمح فيها بالاستبدال أو الاسترجاع:',
+    policyIneligibleItems: [
+      'تغيير الرأي بعد البدء في تحضير الطلب أو استلامه سليماً.',
+      'عدم توافق طعم العصير مع الذوق الشخصي طالما كان طازجاً ومُحضّراً وفقاً للطلب.',
+      'مرور أكثر من 15 دقيقة على استلام الطلب خارج المحل (لضمان الحفاظ على برودة وجودة العصير الطازج).',
+    ],
+    policyNotesTitle: 'ملاحظات هامة:',
+    policyNotesItems: [
+      'يُرجى مراجعة الطلب والتأكد من مطابقته للفاتورة فور الاستلام عند الكاشير أو أمام مندوب التوصيل.',
+      'يشترط إحضار الفاتورة الأصلية لإتمام عملية الاستبدال أو الاسترجاع.',
+    ],
+    policyClosing: 'شكراً لتفهمكم وثقتكم في فريشلي!',
   },
   en: {
     brandFallback: 'FRESHLY · Premier Beveridge Co',
@@ -807,6 +844,30 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     networkStatusOnline: 'Online (Cloud)',
     networkStatusLan: 'Internal LAN',
     networkStatusOffline: 'Offline Local',
+    contactSectionTitle: 'Contact Information',
+    contactEmailLabel: 'Email',
+    contactPhoneLabel: 'Phone / WhatsApp',
+    policyTitle: 'Exchange & Refund Policy',
+    policyIntro: 'Dear valued guests, at FRESHLY we are always committed to serving fresh beverages of the highest quality. Due to the perishable nature of our freshly made products, please review the following:',
+    policyEligibleTitle: '1. Immediate Exchange or Full Refund Cases:',
+    policyEligibleSub: 'Customers are entitled to an immediate drink replacement or full refund only in the following cases:',
+    policyEligibleItems: [
+      'An error in order preparation (juice type, size, or add-ons such as sugar level).',
+      'Any change in product quality or freshness detected upon receipt.',
+      'A packaging defect that caused damage to the container prior to handover.',
+    ],
+    policyIneligibleTitle: '2. Non-Exchangeable & Non-Refundable Cases:',
+    policyIneligibleItems: [
+      'Changing your mind after preparation has started or after receiving the order in good condition.',
+      'Personal taste preference, provided the juice is fresh and prepared accurately according to the order.',
+      'More than 15 minutes having passed after picking up the order outside the store (to ensure cold-chain freshness and quality).',
+    ],
+    policyNotesTitle: 'Important Notes:',
+    policyNotesItems: [
+      'Please inspect your order and verify it matches the receipt immediately upon pickup at the cashier or in front of the delivery courier.',
+      'Presenting the original receipt is required to complete any exchange or refund.',
+    ],
+    policyClosing: 'Thank you for your understanding and trust in FRESHLY!',
   },
   fr: {
     brandFallback: 'FRESHLY · Premier Beveridge Co',
@@ -1073,6 +1134,30 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     networkStatusOnline: 'En ligne (Cloud)',
     networkStatusLan: 'Réseau local (LAN)',
     networkStatusOffline: 'Hors ligne (Local)',
+    contactSectionTitle: 'Coordonnées de Contact',
+    contactEmailLabel: 'E-mail',
+    contactPhoneLabel: 'Téléphone / WhatsApp',
+    policyTitle: 'Politique d’Échange et de Remboursement',
+    policyIntro: 'Chers clients, chez FRESHLY, nous veillons toujours à offrir des boissons fraîches de la plus haute qualité. En raison de la nature périssable de nos produits frais, veuillez noter ce qui suit :',
+    policyEligibleTitle: '1. Cas d’échange ou de remboursement immédiat :',
+    policyEligibleSub: 'Le client a droit au remplacement de la boisson ou à son remboursement intégral immédiat uniquement dans les cas suivants :',
+    policyEligibleItems: [
+      'Erreur de préparation de la commande (type de jus, taille ou suppléments comme le sucre).',
+      'Altération de la qualité ou de la fraîcheur du produit constatée à la réception.',
+      'Défaut d’emballage ayant endommagé le récipient avant la remise.',
+    ],
+    policyIneligibleTitle: '2. Cas non éligibles à l’échange ou au remboursement :',
+    policyIneligibleItems: [
+      'Changement d’avis après le début de la préparation ou après réception de la commande intacte.',
+      'Préférence gustative personnelle dès lors que le jus est frais et préparé selon la commande.',
+      'Dépassement de 15 minutes après le retrait hors du magasin (pour préserver la fraîcheur et la qualité du jus).',
+    ],
+    policyNotesTitle: 'Remarques importantes :',
+    policyNotesItems: [
+      'Veuillez vérifier la conformité de votre commande avec le reçu dès la remise au comptoir ou devant le livreur.',
+      'La présentation du reçu original est obligatoire pour tout échange ou remboursement.',
+    ],
+    policyClosing: 'Merci de votre compréhension et de votre confiance en FRESHLY !',
   },
   de: {
     brandFallback: 'FRESHLY · Premier Beveridge Co',
@@ -1339,6 +1424,30 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     networkStatusOnline: 'Online (Cloud)',
     networkStatusLan: 'Internes LAN',
     networkStatusOffline: 'Offline Lokal',
+    contactSectionTitle: 'Kontaktinformationen',
+    contactEmailLabel: 'E-Mail',
+    contactPhoneLabel: 'Telefon / WhatsApp',
+    policyTitle: 'Umtausch- und Rückerstattungsrichtlinie',
+    policyIntro: 'Liebe Gäste, bei FRESHLY legen wir größten Wert auf frische Getränke höchster Qualität. Aufgrund der schnellen Verderblichkeit unserer frischen Produkte bitten wir um Beachtung folgender Hinweise:',
+    policyEligibleTitle: '1. Fälle für sofortigen Umtausch oder volle Rückerstattung:',
+    policyEligibleSub: 'Ein sofortiger Ersatz des Getränks oder eine vollständige Rückerstattung erfolgt ausschließlich in folgenden Fällen:',
+    policyEligibleItems: [
+      'Fehler bei der Zubereitung der Bestellung (Saftsorte, Größe oder Zusätze wie Zucker).',
+      'Mangelnde Qualität oder Frische des Produkts bei der Übergabe.',
+      'Verpackungsmängel, die vor der Übergabe zu einer Beschädigung geführt haben.',
+    ],
+    policyIneligibleTitle: '2. Fälle ohne Anspruch auf Umtausch oder Rückerstattung:',
+    policyIneligibleItems: [
+      'Meinungsänderung nach Beginn der Zubereitung oder nach ordnungsgemäßem Erhalt der Bestellung.',
+      'Persönlicher Geschmack, sofern der Saft frisch und genau nach Bestellung zubereitet wurde.',
+      'Mehr als 15 Minuten nach Abholung der Bestellung außerhalb des Geschäfts (zur Sicherstellung von Kühlung und Frische).',
+    ],
+    policyNotesTitle: 'Wichtige Hinweise:',
+    policyNotesItems: [
+      'Bitte prüfen Sie Ihre Bestellung sofort bei der Übergabe an der Kasse oder vor dem Lieferboten anhand des Belegs.',
+      'Für jeden Umtausch oder jede Rückerstattung ist die Vorlage des Originalbelegs erforderlich.',
+    ],
+    policyClosing: 'Vielen Dank für Ihr Verständnis und Ihr Vertrauen in FRESHLY!',
   },
   ru: {
     brandFallback: 'FRESHLY · Premier Beveridge Co',
@@ -1605,5 +1714,29 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     networkStatusOnline: 'Онлайн (Облако)',
     networkStatusLan: 'Локальная сеть (LAN)',
     networkStatusOffline: 'Оффлайн (Локально)',
+    contactSectionTitle: 'Контактная информация',
+    contactEmailLabel: 'Электронная почта',
+    contactPhoneLabel: 'Телефон / WhatsApp',
+    policyTitle: 'Политика обмена и возврата',
+    policyIntro: 'Уважаемые гости! В FRESHLY мы всегда стремимся предлагать свежие напитки высочайшего качества. Учитывая скоропортящийся характер свежей продукции, просим учитывать следующие правила:',
+    policyEligibleTitle: '1. Случаи немедленного обмена или полного возврата:',
+    policyEligibleSub: 'Клиент имеет право на немедленную замену напитка или полный возврат средств только в следующих случаях:',
+    policyEligibleItems: [
+      'Ошибка при приготовлении заказа (вид сока, объём или добавки, например сахар).',
+      'Изменение качества или свежести продукта при получении.',
+      'Дефект упаковки, приведший к её повреждению до передачи клиенту.',
+    ],
+    policyIneligibleTitle: '2. Случаи, не подлежащие обмену или возврату:',
+    policyIneligibleItems: [
+      'Изменение решения после начала приготовления заказа или после получения его в надлежащем виде.',
+      'Несоответствие вкуса личным предпочтениям, если сок свежий и приготовлен точно по заказу.',
+      'Прошло более 15 минут после получения заказа за пределами заведения (для сохранения прохлады и свежести сока).',
+    ],
+    policyNotesTitle: 'Важные примечания:',
+    policyNotesItems: [
+      'Пожалуйста, проверяйте заказ на соответствие чеку сразу при получении на кассе или при курьере.',
+      'Для оформления обмена или возврата обязательно наличие оригинального чека.',
+    ],
+    policyClosing: 'Благодарим за понимание и доверие к FRESHLY!',
   },
 };

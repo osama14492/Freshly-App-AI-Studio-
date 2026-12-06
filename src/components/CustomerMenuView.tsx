@@ -1,16 +1,21 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertCircle,
   Anchor,
   BellRing,
   Calendar,
   CheckCircle2,
   Clock,
   CreditCard,
+  FileText,
+  Mail,
   Minus,
+  Phone,
   Plus,
   QrCode,
   Receipt,
   Search,
+  ShieldCheck,
   ShoppingBag,
   Smartphone,
   Star,
@@ -1015,6 +1020,109 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
           </div>
         )}
       </section>
+
+      {/* 6. Storefront Contact Details & Exchange / Refund Policy (5-Language Localized) */}
+      <footer className="max-w-7xl mx-auto px-4 sm:px-6 mt-10">
+        <div className={`bg-white border ${theme.surfaceBorderClass} rounded-2xl p-5 sm:p-7 space-y-6 shadow-xs`}>
+          {/* Contact Information Row */}
+          <div className={`flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b ${theme.surfaceBorderClass}`}>
+            <div>
+              <h2 className={`text-base sm:text-lg font-extrabold ${theme.primaryTextClass}`}>
+                {t.contactSectionTitle}
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {settings.cafeName}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <a
+                href="mailto:okamel441@gmail.com"
+                className={`min-h-[44px] px-4 rounded-xl border ${theme.surfaceBorderClass} ${theme.surfaceSoftBgClass} ${theme.primaryTextClass} text-xs sm:text-sm font-semibold inline-flex items-center gap-2 hover:opacity-85 transition-opacity`}
+              >
+                <Mail className="w-4 h-4 shrink-0" style={{ color: theme.secondaryHex }} />
+                <span className="text-slate-500 font-normal">{t.contactEmailLabel}:</span>
+                <span dir="ltr" className="font-mono-tabular">okamel441@gmail.com</span>
+              </a>
+
+              <a
+                href="tel:+201119843222"
+                className={`min-h-[44px] px-4 rounded-xl border ${theme.surfaceBorderClass} ${theme.surfaceSoftBgClass} ${theme.primaryTextClass} text-xs sm:text-sm font-semibold inline-flex items-center gap-2 hover:opacity-85 transition-opacity`}
+              >
+                <Phone className="w-4 h-4 shrink-0" style={{ color: theme.secondaryHex }} />
+                <span className="text-slate-500 font-normal">{t.contactPhoneLabel}:</span>
+                <span dir="ltr" className="font-mono-tabular">+201119843222</span>
+              </a>
+            </div>
+          </div>
+
+          {/* Refund & Exchange Policy */}
+          <div className="space-y-4">
+            <div className="space-y-1.5">
+              <h3 className={`text-base sm:text-lg font-extrabold ${theme.primaryTextClass} flex items-center gap-2`}>
+                <ShieldCheck className="w-5 h-5 shrink-0" style={{ color: theme.secondaryHex }} />
+                <span>{t.policyTitle}</span>
+              </h3>
+              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed max-w-4xl">
+                {t.policyIntro}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {/* Eligible Cases */}
+              <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-4 space-y-2.5">
+                <div className="flex items-start gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                  <div>
+                    <h4 className="text-xs sm:text-sm font-bold text-emerald-950">
+                      {t.policyEligibleTitle}
+                    </h4>
+                    <p className="text-[11px] sm:text-xs text-emerald-800/90 mt-0.5">
+                      {t.policyEligibleSub}
+                    </p>
+                  </div>
+                </div>
+                <ul className="space-y-1.5 text-xs text-slate-700 ps-5 list-disc leading-relaxed">
+                  {t.policyEligibleItems.map((line, i) => (
+                    <li key={i}>{line}</li>
+                  ))}
+                </ul>
+              </div>
+
+              {/* Ineligible Cases */}
+              <div className="rounded-xl border border-rose-200/80 bg-rose-50/35 p-4 space-y-2.5">
+                <div className="flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-700 shrink-0 mt-0.5" />
+                  <h4 className="text-xs sm:text-sm font-bold text-rose-950">
+                    {t.policyIneligibleTitle}
+                  </h4>
+                </div>
+                <ul className="space-y-1.5 text-xs text-slate-700 ps-5 list-disc leading-relaxed">
+                  {t.policyIneligibleItems.map((line, i) => (
+                    <li key={i}>{line}</li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+
+            {/* Important Notes & Closing */}
+            <div className={`rounded-xl border ${theme.surfaceBorderClass} ${theme.surfaceSoftBgClass} p-4 space-y-2`}>
+              <div className={`flex items-center gap-2 text-xs sm:text-sm font-bold ${theme.primaryTextClass}`}>
+                <FileText className="w-4 h-4 shrink-0" style={{ color: theme.secondaryHex }} />
+                <span>{t.policyNotesTitle}</span>
+              </div>
+              <ul className="space-y-1 text-xs text-slate-600 ps-5 list-disc leading-relaxed">
+                {t.policyNotesItems.map((note, i) => (
+                  <li key={i}>{note}</li>
+                ))}
+              </ul>
+              <p className={`pt-2 border-t ${theme.surfaceBorderClass} text-xs sm:text-sm font-bold ${theme.primaryTextClass}`}>
+                {t.policyClosing}
+              </p>
+            </div>
+          </div>
+        </div>
+      </footer>
 
       {/* Floating Cart Summary Pill on Desktop */}
       {cartItemCount > 0 && (
