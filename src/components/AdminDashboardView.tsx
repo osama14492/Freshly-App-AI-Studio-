@@ -8,6 +8,8 @@ import {
   Calendar,
   Check,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   ClipboardCheck,
   Cloud,
   Coffee,
@@ -17,6 +19,8 @@ import {
   Download,
   Edit3,
   ExternalLink,
+  Eye,
+  EyeOff,
   FileCheck,
   History,
   ImagePlus,
@@ -89,7 +93,15 @@ import {
 import { TRANSLATIONS } from '../i18n/translations';
 import { convertAmount, formatMoney, getAllCurrencyEquivalents } from '../utils/currency';
 import { CoastalLogo, LOGO_PALETTES } from './CoastalLogo';
-import { getCategoryName, getDealTitle, getItemName, resolveAssetUrl } from './LocalizedHelper';
+import {
+  getCategoryName,
+  getDealTitle,
+  getItemName,
+  getPromoAdDesc,
+  getPromoAdImages,
+  getPromoAdTitle,
+  resolveAssetUrl,
+} from './LocalizedHelper';
 import {
   ORDER_ALERT_TONES,
   playOrderAlertChime,
@@ -98,7 +110,12 @@ import {
   setActiveOrderAlertTone,
   showBackgroundNotification,
 } from '../utils/audioAndAlerts';
-import { CATEGORY_THUMBNAILS, ORIGINAL_QR_IMAGE_PATH, ORIGINAL_QR_URL } from '../data/seedData';
+import {
+  CATEGORY_THUMBNAILS,
+  DEFAULT_PROMO_AD,
+  ORIGINAL_QR_IMAGE_PATH,
+  ORIGINAL_QR_URL,
+} from '../data/seedData';
 import { PosCashierPanel } from './PosCashierPanel';
 import {
   ALL_PERMISSION_KEYS,
@@ -187,7 +204,7 @@ jobs:
         run: |
           npm install --legacy-peer-deps
           npm run build
-          rm -rf dist/assets/aistudio
+          find dist/assets/aistudio -type f \\( -name 'Screenshot_*' -o -name 'Screen_Recording_*' -o -name '2026*' \\) -delete 2>/dev/null || true
 
       - name: Initialize Capacitor Android project, Plugins, Deep Link & Native Icons
         run: |
@@ -723,6 +740,59 @@ function compressImageFileToDataUrl(file: File): Promise<string> {
   });
 }
 
+function compressPromoImageToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const isTransparentSource =
+          file.type === 'image/png' || file.type === 'image/webp' || file.type === 'image/svg+xml';
+        const maxLength = 125000;
+        const dimensions = [840, 680, 520, 380];
+        const qualities = [0.82, 0.72, 0.6, 0.46];
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Canvas unavailable'));
+          return;
+        }
+
+        let best = '';
+        for (const maxDim of dimensions) {
+          const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+          if (isTransparentSource) {
+            const webpData = canvas.toDataURL('image/webp', 0.8);
+            if (webpData.length <= maxLength && webpData.startsWith('data:image/webp')) {
+              resolve(webpData);
+              return;
+            }
+          }
+
+          for (const q of qualities) {
+            const dataUrl = canvas.toDataURL('image/jpeg', q);
+            best = dataUrl;
+            if (dataUrl.length <= maxLength) {
+              resolve(dataUrl);
+              return;
+            }
+          }
+        }
+        resolve(best);
+      };
+      img.onerror = () => reject(new Error('Invalid image'));
+      img.src = String(reader.result);
+    };
+    reader.onerror = () => reject(new Error('Read error'));
+    reader.readAsDataURL(file);
+  });
+}
+
 export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   lang,
   currency,
@@ -898,6 +968,12 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [dealMsgEn, setDealMsgEn] = useState('');
   const [editingDeal, setEditingDeal] = useState<ExclusiveDeal | null>(null);
   const [savingDeal, setSavingDeal] = useState(false);
+  const [promoAdUrlInput, setPromoAdUrlInput] = useState('');
+  const [promoAdLangsOpen, setPromoAdLangsOpen] = useState(false);
+  const [promoAdStatusMsg, setPromoAdStatusMsg] = useState<string | null>(null);
+  const [uploadingPromoImgs, setUploadingPromoImgs] = useState(false);
+  const [savingPromoAd, setSavingPromoAd] = useState(false);
+  const [promoAdSavedToast, setPromoAdSavedToast] = useState(false);
 
   // Backups
   const [backupLabel, setBackupLabel] = useState('');
@@ -4812,9 +4888,594 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         );
       })()}
 
-      {/* TAB 6: SMART EXCLUSIVE DEALS, TODAY'S OFFERS TEXT & NOTIFICATIONS */}
+      {/* TAB 6: SMART EXCLUSIVE DEALS, QR PROMO AD SPOTLIGHT, TODAY'S OFFERS TEXT & NOTIFICATIONS */}
       {activeTab === 'deals' && effectivePerms.deals && (
         <div className="space-y-6">
+          {/* QR-Immediate Multi-Photo Promo Ad Spotlight Studio */}
+          {(() => {
+            const draftPromoImages = getPromoAdImages(settingsDraft);
+            const isAdEnabled = settingsDraft.promoAdEnabled !== false;
+            const isAutoDate = settingsDraft.promoAdAutoDate !== false;
+            const liveDatePreview = new Date().toLocaleDateString(
+              lang === 'ar' ? 'ar-EG' : lang === 'fr' ? 'fr-FR' : lang === 'de' ? 'de-DE' : lang === 'ru' ? 'ru-RU' : 'en-US',
+              { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }
+            );
+            const previewTitle = getPromoAdTitle(settingsDraft, lang);
+            const previewDesc = getPromoAdDesc(settingsDraft, lang);
+            const totalImgBytes = draftPromoImages.reduce((sum, img) => sum + img.length, 0);
+
+            const movePromoImage = (idx: number, dir: -1 | 1) => {
+              const nextIdx = idx + dir;
+              if (nextIdx < 0 || nextIdx >= draftPromoImages.length) return;
+              const copy = [...draftPromoImages];
+              const [moved] = copy.splice(idx, 1);
+              copy.splice(nextIdx, 0, moved);
+              setSettingsDraft({ ...settingsDraft, promoAdImages: copy });
+            };
+
+            const removePromoImage = (idx: number) => {
+              const copy = draftPromoImages.filter((_, i) => i !== idx);
+              setSettingsDraft({ ...settingsDraft, promoAdImages: copy });
+              setPromoAdStatusMsg(null);
+            };
+
+            const handleUploadPromoFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
+              const files = Array.from(e.target.files || []);
+              e.target.value = '';
+              if (files.length === 0) return;
+              const availableSlots = 6 - draftPromoImages.length;
+              if (availableSlots <= 0) {
+                setPromoAdStatusMsg(
+                  lang === 'ar'
+                    ? 'الحد الأقصى 6 صور للإعلان. احذف صورة أولاً لإضافة أخرى.'
+                    : 'Maximum 6 photos allowed per ad. Remove a photo first.'
+                );
+                return;
+              }
+              setUploadingPromoImgs(true);
+              setPromoAdStatusMsg(null);
+              try {
+                const nextList = [...draftPromoImages];
+                let currentBytes = totalImgBytes;
+                for (const file of files.slice(0, availableSlots)) {
+                  const compressed = await compressPromoImageToDataUrl(file);
+                  if (currentBytes + compressed.length > 760000) {
+                    setPromoAdStatusMsg(
+                      lang === 'ar'
+                        ? 'وصلت الصور للحد الأقصى للتخزين السحابي (760KB). استخدم صوراً أقل أو روابط صور.'
+                        : 'Combined photo size reached cloud document limit (760KB).'
+                    );
+                    break;
+                  }
+                  nextList.push(compressed);
+                  currentBytes += compressed.length;
+                }
+                setSettingsDraft({ ...settingsDraft, promoAdImages: nextList });
+              } catch {
+                setPromoAdStatusMsg(
+                  lang === 'ar' ? 'تعذر ضغط الصورة المحددة.' : 'Could not process the selected image.'
+                );
+              } finally {
+                setUploadingPromoImgs(false);
+              }
+            };
+
+            const handleAddPromoUrl = () => {
+              const url = promoAdUrlInput.trim();
+              if (!url) return;
+              if (draftPromoImages.length >= 6) {
+                setPromoAdStatusMsg(
+                  lang === 'ar' ? 'الحد الأقصى 6 صور للإعلان.' : 'Maximum 6 photos allowed.'
+                );
+                return;
+              }
+              setSettingsDraft({
+                ...settingsDraft,
+                promoAdImages: [...draftPromoImages, url],
+              });
+              setPromoAdUrlInput('');
+              setPromoAdStatusMsg(null);
+            };
+
+            const handleResetFirstPoster = () => {
+              setSettingsDraft({
+                ...settingsDraft,
+                promoAdEnabled: true,
+                promoAdAutoDate: true,
+                promoAdCategoryId: DEFAULT_PROMO_AD.categoryId,
+                promoAdTitleAr: DEFAULT_PROMO_AD.titleAr,
+                promoAdTitleEn: DEFAULT_PROMO_AD.titleEn,
+                promoAdTitleFr: DEFAULT_PROMO_AD.titleFr,
+                promoAdTitleDe: DEFAULT_PROMO_AD.titleDe,
+                promoAdTitleRu: DEFAULT_PROMO_AD.titleRu,
+                promoAdDescAr: DEFAULT_PROMO_AD.descAr,
+                promoAdDescEn: DEFAULT_PROMO_AD.descEn,
+                promoAdDescFr: DEFAULT_PROMO_AD.descFr,
+                promoAdDescDe: DEFAULT_PROMO_AD.descDe,
+                promoAdDescRu: DEFAULT_PROMO_AD.descRu,
+                promoAdImages: [...DEFAULT_PROMO_AD.images],
+              });
+              setPromoAdStatusMsg(null);
+            };
+
+            return (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setSavingPromoAd(true);
+                  setPromoAdStatusMsg(null);
+                  try {
+                    await onSaveSettings({
+                      ...settingsDraft,
+                      promoAdEnabled: isAdEnabled,
+                      promoAdAutoDate: isAutoDate,
+                      promoAdImages: draftPromoImages,
+                    });
+                    setPromoAdSavedToast(true);
+                    setTimeout(() => setPromoAdSavedToast(false), 3200);
+                  } finally {
+                    setSavingPromoAd(false);
+                  }
+                }}
+                className="bg-white border-2 border-sky-200 rounded-2xl p-5 sm:p-6 space-y-5 shadow-xs"
+              >
+                {/* Header + Enable & Auto-Date Toggles */}
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-4 border-b border-sky-100">
+                  <div>
+                    <h3 className="text-base sm:text-lg font-extrabold text-[#06283D] flex items-center gap-2">
+                      <Sparkles className="w-5 h-5 text-[#D49B2A]" />
+                      <span>
+                        {lang === 'ar'
+                          ? 'إعلان الواجهة الرئيسي (يظهر فور مسح العميل للباركود)'
+                          : 'QR-Immediate Promo Ad Spotlight'}
+                      </span>
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {lang === 'ar'
+                        ? 'أضف صورة أو عدة صور مع عنوان وتعريف، ويظهر للعميل بتاريخ اليوم تلقائياً.'
+                        : 'Configure multi-photo gallery, title, description, and automatic today date shown immediately on QR scan.'}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSettingsDraft({ ...settingsDraft, promoAdEnabled: !isAdEnabled })
+                      }
+                      className={`min-h-[40px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border cursor-pointer transition-colors ${
+                        isAdEnabled
+                          ? 'bg-emerald-600 border-emerald-700 text-white'
+                          : 'bg-slate-100 border-slate-300 text-slate-700'
+                      }`}
+                    >
+                      {isAdEnabled ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+                      <span>
+                        {isAdEnabled
+                          ? lang === 'ar'
+                            ? 'ظاهر للعملاء'
+                            : 'Visible to Customers'
+                          : lang === 'ar'
+                            ? 'مخفي مؤقتاً'
+                            : 'Hidden'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSettingsDraft({ ...settingsDraft, promoAdAutoDate: !isAutoDate })
+                      }
+                      className={`min-h-[40px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border cursor-pointer transition-colors ${
+                        isAutoDate
+                          ? 'bg-[#0B4F6C] border-[#06283D] text-white'
+                          : 'bg-white border-sky-200 text-slate-700'
+                      }`}
+                    >
+                      <Calendar className="w-4 h-4" />
+                      <span>
+                        {lang === 'ar'
+                          ? isAutoDate
+                            ? 'تاريخ اليوم تلقائي: مفعّل'
+                            : 'تاريخ اليوم: مخفي'
+                          : isAutoDate
+                            ? 'Auto Today Date: ON'
+                            : 'Auto Date: OFF'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Multi-Photo Gallery Manager */}
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs font-bold text-[#06283D] flex items-center gap-2">
+                      <ImagePlus className="w-4 h-4 text-[#0284C7]" />
+                      <span>
+                        {lang === 'ar'
+                          ? `صور الإعلان (${draftPromoImages.length} / 6)`
+                          : `Ad Gallery Photos (${draftPromoImages.length} / 6)`}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleResetFirstPoster}
+                      className="min-h-[34px] px-3 rounded-lg border border-sky-200 bg-[#F4FAFC] text-[11px] font-bold text-[#0B4F6C] hover:bg-sky-100 inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>
+                        {lang === 'ar'
+                          ? 'استعادة الإعلان الأول (Hot Chocolate & Matcha)'
+                          : 'Restore First Ad Poster'}
+                      </span>
+                    </button>
+                  </div>
+
+                  {draftPromoImages.length > 0 ? (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                      {draftPromoImages.map((imgUrl, idx) => (
+                        <div
+                          key={`admin_promo_img_${idx}`}
+                          className="rounded-xl border border-sky-200 bg-[#061A10] overflow-hidden flex flex-col"
+                        >
+                          <div className="relative aspect-square w-full overflow-hidden flex items-center justify-center">
+                            <img
+                              src={resolveAssetUrl(imgUrl)}
+                              alt={`Promo ${idx + 1}`}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-contain"
+                            />
+                            <span className="absolute top-1.5 start-1.5 px-2 py-0.5 rounded bg-slate-950/80 text-white text-[10px] font-mono-tabular font-bold">
+                              #{idx + 1}
+                            </span>
+                          </div>
+                          <div className="p-1.5 bg-white border-t border-sky-100 flex items-center justify-between gap-1">
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={idx === 0}
+                                onClick={() => movePromoImage(idx, -1)}
+                                className="min-w-[28px] min-h-[28px] rounded-md border border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-35 flex items-center justify-center cursor-pointer"
+                                aria-label="Move previous"
+                              >
+                                <ChevronLeft className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={idx === draftPromoImages.length - 1}
+                                onClick={() => movePromoImage(idx, 1)}
+                                className="min-w-[28px] min-h-[28px] rounded-md border border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-35 flex items-center justify-center cursor-pointer"
+                                aria-label="Move next"
+                              >
+                                <ChevronRight className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => removePromoImage(idx)}
+                              className="min-w-[28px] min-h-[28px] rounded-md border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 flex items-center justify-center cursor-pointer"
+                              aria-label="Delete photo"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="p-4 rounded-xl border border-dashed border-sky-300 bg-[#F4FAFC] text-center text-xs text-slate-500">
+                      {lang === 'ar'
+                        ? 'لا توجد صور مضافة حالياً — ارفع صورة أو أكثر من جهازك.'
+                        : 'No photos selected yet — upload one or more photos below.'}
+                    </div>
+                  )}
+
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                    <label className="min-h-[42px] px-4 rounded-xl bg-[#0284C7] text-white text-xs font-bold inline-flex items-center justify-center gap-2 hover:bg-[#0369A1] cursor-pointer shrink-0">
+                      <Upload className="w-4 h-4" />
+                      <span>
+                        {uploadingPromoImgs
+                          ? lang === 'ar'
+                            ? 'جارٍ ضغط الصور...'
+                            : 'Compressing...'
+                          : lang === 'ar'
+                            ? 'رفع صورة أو عدة صور'
+                            : 'Upload Photo(s)'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        disabled={uploadingPromoImgs || draftPromoImages.length >= 6}
+                        onChange={handleUploadPromoFiles}
+                        className="hidden"
+                      />
+                    </label>
+
+                    <div className="flex-1 flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={promoAdUrlInput}
+                        onChange={(e) => setPromoAdUrlInput(e.target.value)}
+                        placeholder={
+                          lang === 'ar'
+                            ? 'أو الصق رابط صورة خارجي (https://...)'
+                            : 'Or paste image URL (https://...)'
+                        }
+                        className="flex-1 min-h-[42px] px-3 rounded-xl border border-sky-200 text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddPromoUrl}
+                        disabled={!promoAdUrlInput.trim() || draftPromoImages.length >= 6}
+                        className="min-h-[42px] px-4 rounded-xl border border-sky-200 bg-[#F4FAFC] text-[#0B4F6C] text-xs font-bold hover:bg-sky-100 disabled:opacity-45 cursor-pointer shrink-0"
+                      >
+                        <Plus className="w-4 h-4 inline me-1" />
+                        <span>{lang === 'ar' ? 'إضافة رابط' : 'Add URL'}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {promoAdStatusMsg && (
+                    <div className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                      {promoAdStatusMsg}
+                    </div>
+                  )}
+                </div>
+
+                {/* Ad Title & Definition Inputs */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                      {lang === 'ar' ? 'عنوان الإعلان (عربي)' : 'Ad Headline (Arabic)'}
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={120}
+                      value={settingsDraft.promoAdTitleAr ?? DEFAULT_PROMO_AD.titleAr}
+                      onChange={(e) =>
+                        setSettingsDraft({ ...settingsDraft, promoAdTitleAr: e.target.value })
+                      }
+                      className="w-full min-h-[42px] px-3.5 rounded-xl border border-sky-200 text-xs sm:text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                      {lang === 'ar' ? 'عنوان الإعلان (إنجليزي)' : 'Ad Headline (English)'}
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={120}
+                      value={settingsDraft.promoAdTitleEn ?? DEFAULT_PROMO_AD.titleEn}
+                      onChange={(e) =>
+                        setSettingsDraft({ ...settingsDraft, promoAdTitleEn: e.target.value })
+                      }
+                      className="w-full min-h-[42px] px-3.5 rounded-xl border border-sky-200 text-xs sm:text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                      {lang === 'ar' ? 'تعريف / وصف الإعلان (عربي)' : 'Ad Description (Arabic)'}
+                    </label>
+                    <textarea
+                      rows={3}
+                      maxLength={400}
+                      value={settingsDraft.promoAdDescAr ?? DEFAULT_PROMO_AD.descAr}
+                      onChange={(e) =>
+                        setSettingsDraft({ ...settingsDraft, promoAdDescAr: e.target.value })
+                      }
+                      className="w-full p-3 rounded-xl border border-sky-200 text-xs sm:text-sm leading-relaxed"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                      {lang === 'ar' ? 'تعريف / وصف الإعلان (إنجليزي)' : 'Ad Description (English)'}
+                    </label>
+                    <textarea
+                      rows={3}
+                      maxLength={400}
+                      value={settingsDraft.promoAdDescEn ?? DEFAULT_PROMO_AD.descEn}
+                      onChange={(e) =>
+                        setSettingsDraft({ ...settingsDraft, promoAdDescEn: e.target.value })
+                      }
+                      className="w-full p-3 rounded-xl border border-sky-200 text-xs sm:text-sm leading-relaxed"
+                    />
+                  </div>
+                </div>
+
+                {/* Target Category Link + Extra Languages */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                      {lang === 'ar'
+                        ? 'القسم المرتبط بزر "اطلب الآن" في الإعلان'
+                        : 'Target Menu Section on Ad CTA Click'}
+                    </label>
+                    <select
+                      value={settingsDraft.promoAdCategoryId || 'hot_drinks'}
+                      onChange={(e) =>
+                        setSettingsDraft({ ...settingsDraft, promoAdCategoryId: e.target.value })
+                      }
+                      className="w-full min-h-[42px] px-3 rounded-xl border border-sky-200 text-xs sm:text-sm font-semibold bg-white"
+                    >
+                      <option value="all">
+                        {lang === 'ar' ? 'جميع المشروبات (كل المنيو)' : 'All Menu Categories'}
+                      </option>
+                      {categories.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {getCategoryName(c, lang)} ({c.id})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="flex items-center justify-start md:justify-end">
+                    <button
+                      type="button"
+                      onClick={() => setPromoAdLangsOpen((v) => !v)}
+                      className="min-h-[42px] px-4 rounded-xl border border-sky-200 bg-[#F4FAFC] text-xs font-bold text-[#0B4F6C] hover:bg-sky-100 cursor-pointer"
+                    >
+                      {promoAdLangsOpen
+                        ? lang === 'ar'
+                          ? 'إخفاء اللغات الإضافية (FR / DE / RU)'
+                          : 'Hide FR / DE / RU Translations'
+                        : lang === 'ar'
+                          ? 'تعديل اللغات الإضافية (FR / DE / RU)'
+                          : 'Edit FR / DE / RU Translations'}
+                    </button>
+                  </div>
+                </div>
+
+                {promoAdLangsOpen && (
+                  <div className="p-4 rounded-xl bg-[#F4FAFC] border border-sky-100 grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <div className="space-y-2">
+                      <div className="text-[11px] font-bold text-[#06283D]">Français (FR)</div>
+                      <input
+                        type="text"
+                        maxLength={120}
+                        value={settingsDraft.promoAdTitleFr ?? DEFAULT_PROMO_AD.titleFr}
+                        onChange={(e) =>
+                          setSettingsDraft({ ...settingsDraft, promoAdTitleFr: e.target.value })
+                        }
+                        className="w-full min-h-[38px] px-3 rounded-lg border border-sky-200 bg-white text-xs"
+                      />
+                      <textarea
+                        rows={2}
+                        maxLength={400}
+                        value={settingsDraft.promoAdDescFr ?? DEFAULT_PROMO_AD.descFr}
+                        onChange={(e) =>
+                          setSettingsDraft({ ...settingsDraft, promoAdDescFr: e.target.value })
+                        }
+                        className="w-full p-2.5 rounded-lg border border-sky-200 bg-white text-xs"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <div className="text-[11px] font-bold text-[#06283D]">Deutsch (DE)</div>
+                      <input
+                        type="text"
+                        maxLength={120}
+                        value={settingsDraft.promoAdTitleDe ?? DEFAULT_PROMO_AD.titleDe}
+                        onChange={(e) =>
+                          setSettingsDraft({ ...settingsDraft, promoAdTitleDe: e.target.value })
+                        }
+                        className="w-full min-h-[38px] px-3 rounded-lg border border-sky-200 bg-white text-xs"
+                      />
+                      <textarea
+                        rows={2}
+                        maxLength={400}
+                        value={settingsDraft.promoAdDescDe ?? DEFAULT_PROMO_AD.descDe}
+                        onChange={(e) =>
+                          setSettingsDraft({ ...settingsDraft, promoAdDescDe: e.target.value })
+                        }
+                        className="w-full p-2.5 rounded-lg border border-sky-200 bg-white text-xs"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <div className="text-[11px] font-bold text-[#06283D]">Русский (RU)</div>
+                      <input
+                        type="text"
+                        maxLength={120}
+                        value={settingsDraft.promoAdTitleRu ?? DEFAULT_PROMO_AD.titleRu}
+                        onChange={(e) =>
+                          setSettingsDraft({ ...settingsDraft, promoAdTitleRu: e.target.value })
+                        }
+                        className="w-full min-h-[38px] px-3 rounded-lg border border-sky-200 bg-white text-xs"
+                      />
+                      <textarea
+                        rows={2}
+                        maxLength={400}
+                        value={settingsDraft.promoAdDescRu ?? DEFAULT_PROMO_AD.descRu}
+                        onChange={(e) =>
+                          setSettingsDraft({ ...settingsDraft, promoAdDescRu: e.target.value })
+                        }
+                        className="w-full p-2.5 rounded-lg border border-sky-200 bg-white text-xs"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* Live Customer Preview Card */}
+                <div className="rounded-2xl border border-sky-200 bg-[#F4FAFC] p-4 space-y-2.5">
+                  <div className="flex items-center justify-between text-[11px] font-bold text-slate-600">
+                    <span>
+                      {lang === 'ar'
+                        ? 'معاينة الإعلان كما يظهر للعميل عند مسح الباركود:'
+                        : 'Live Customer QR Scan Preview:'}
+                    </span>
+                    {isAutoDate && (
+                      <span className="inline-flex items-center gap-1 text-[#0B4F6C]">
+                        <Calendar className="w-3.5 h-3.5" />
+                        <span>{liveDatePreview}</span>
+                      </span>
+                    )}
+                  </div>
+                  {!isAdEnabled ? (
+                    <div className="p-3 rounded-xl bg-white border border-slate-200 text-xs text-slate-500">
+                      {lang === 'ar'
+                        ? 'الإعلان مخفي حالياً ولن يظهر للعملاء حتى يتم تفعيله.'
+                        : 'Ad spotlight is currently hidden from customers.'}
+                    </div>
+                  ) : (
+                    <div className="bg-white border border-sky-200 rounded-xl overflow-hidden flex flex-col sm:flex-row">
+                      {draftPromoImages.length > 0 && (
+                        <div className="w-full sm:w-44 h-40 sm:h-auto bg-[#061A10] shrink-0 flex items-center justify-center relative">
+                          <img
+                            src={resolveAssetUrl(draftPromoImages[0])}
+                            alt={previewTitle || 'Ad Preview'}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-contain"
+                          />
+                          {draftPromoImages.length > 1 && (
+                            <span className="absolute bottom-1.5 start-1.5 px-2 py-0.5 rounded bg-slate-950/75 text-white text-[10px] font-mono-tabular">
+                              1 / {draftPromoImages.length}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      <div className="p-3.5 flex-1 space-y-1.5">
+                        <div className="text-sm font-extrabold text-[#06283D]">
+                          {previewTitle || (lang === 'ar' ? 'بدون عنوان' : 'No title')}
+                        </div>
+                        <p className="text-xs text-slate-600 line-clamp-3 leading-relaxed">
+                          {previewDesc}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="submit"
+                    disabled={savingPromoAd || uploadingPromoImgs}
+                    className="min-h-[44px] px-6 rounded-xl bg-[#0B4F6C] text-white text-xs sm:text-sm font-bold hover:bg-[#06283D] flex items-center gap-2 disabled:opacity-60 cursor-pointer"
+                  >
+                    <Save className="w-4 h-4" />
+                    <span>
+                      {savingPromoAd
+                        ? lang === 'ar'
+                          ? 'جارٍ الحفظ والنشر...'
+                          : 'Saving...'
+                        : lang === 'ar'
+                          ? 'حفظ ونشر الإعلان فوراً'
+                          : 'Save & Publish Ad'}
+                    </span>
+                  </button>
+                  {promoAdSavedToast && (
+                    <span className="text-xs font-bold text-emerald-700 inline-flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>
+                        {lang === 'ar'
+                          ? 'تم نشر الإعلان وتحديثه في منيو الباركود بنجاح'
+                          : 'Promo ad published live'}
+                      </span>
+                    </span>
+                  )}
+                </div>
+              </form>
+            );
+          })()}
+
           {/* Today's Offers Banner Sentence Customizer */}
           <form
             onSubmit={async (e) => {
@@ -5278,6 +5939,33 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 </div>
               </div>
             </div>
+
+            {effectivePerms.deals && (
+              <div className="p-4 rounded-2xl bg-[#F4FAFC] border border-sky-200 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="text-xs font-bold text-[#06283D] flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4 text-[#D49B2A]" />
+                    <span>
+                      {lang === 'ar'
+                        ? 'إعلان الواجهة الترحيبي (يظهر فور مسح الباركود)'
+                        : 'QR-Immediate Promo Ad Spotlight'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-600 mt-0.5">
+                    {lang === 'ar'
+                      ? 'إضافة أو تعديل صور الإعلان وتعريفه وإظهار تاريخ اليوم تلقائياً.'
+                      : 'Add or edit promo photos, headline, description, and automatic today date.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('deals')}
+                  className="min-h-[38px] px-4 rounded-xl bg-[#0B4F6C] text-white text-xs font-bold hover:bg-[#06283D] cursor-pointer"
+                >
+                  {lang === 'ar' ? 'فتح محرر الإعلان' : 'Open Ad Editor'}
+                </button>
+              </div>
+            )}
 
             {/* Exchange Rates & Taxes */}
             <div>

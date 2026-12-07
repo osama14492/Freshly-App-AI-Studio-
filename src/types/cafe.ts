@@ -60,6 +60,20 @@ export interface CafeSettings {
   nfcSoftPosEnabled?: boolean;
   nfcSoftPosProvider?: NfcSoftPosProvider;
   gatewayMerchantLabel?: string;
+  promoAdEnabled?: boolean;
+  promoAdAutoDate?: boolean;
+  promoAdCategoryId?: string;
+  promoAdTitleAr?: string;
+  promoAdTitleEn?: string;
+  promoAdTitleFr?: string;
+  promoAdTitleDe?: string;
+  promoAdTitleRu?: string;
+  promoAdDescAr?: string;
+  promoAdDescEn?: string;
+  promoAdDescFr?: string;
+  promoAdDescDe?: string;
+  promoAdDescRu?: string;
+  promoAdImages?: string[];
   updatedAt?: unknown;
 }
 

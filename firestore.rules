@@ -91,6 +91,10 @@ service cloud.firestore {
         'logoUrl', 'todaysOffersTitle', 'todaysOffersSubtitle',
         'qrLogoUrl', 'qrTitle', 'qrSubtitle', 'qrHeadline', 'qrFooterText',
         'paymentGatewayProvider', 'visaOnlineEnabled', 'nfcSoftPosEnabled', 'nfcSoftPosProvider', 'gatewayMerchantLabel',
+        'promoAdEnabled', 'promoAdAutoDate', 'promoAdCategoryId',
+        'promoAdTitleAr', 'promoAdTitleEn', 'promoAdTitleFr', 'promoAdTitleDe', 'promoAdTitleRu',
+        'promoAdDescAr', 'promoAdDescEn', 'promoAdDescFr', 'promoAdDescDe', 'promoAdDescRu',
+        'promoAdImages',
         'updatedAt'
       ])
       && data.cafeName is string && data.cafeName.size() >= 1 && data.cafeName.size() <= 80
@@ -99,7 +103,7 @@ service cloud.firestore {
       && (!('appTheme' in data) || data.appTheme in ['coastal_gold', 'emerald_marina', 'sunset_amber', 'midnight_velvet', 'ivory_espresso', 'coral_reef', 'fresh_green', 'sky_azure', 'crimson_ruby'])
       && data.defaultCurrency in ['EGP', 'EUR', 'USD']
       && data.rateEgpPerUsd is number && data.rateEgpPerUsd > 0 && data.rateEgpPerUsd <= 10000
-      && data.rateEurPerUsd is number && data.rateEurPerUsd > 0 && data.rateEurPerUsd <= 100
+      && data.rateEurPerUsd is number && data.rateEurPerUsd > 0 && data.rateEurPerUsd <= 10000
       && data.taxPercent is number && data.taxPercent >= 0 && data.taxPercent <= 50
       && data.serviceFeePercent is number && data.serviceFeePercent >= 0 && data.serviceFeePercent <= 50
       && data.tableCount is number && data.tableCount >= 1 && data.tableCount <= 200
@@ -120,6 +124,29 @@ service cloud.firestore {
       && (!('nfcSoftPosEnabled' in data) || data.nfcSoftPosEnabled is bool)
       && (!('nfcSoftPosProvider' in data) || data.nfcSoftPosProvider in ['paymob_tap', 'geidea_softpos', 'nearpay', 'manual_pos'])
       && (!('gatewayMerchantLabel' in data) || (data.gatewayMerchantLabel is string && data.gatewayMerchantLabel.size() <= 80))
+      && (!('promoAdEnabled' in data) || data.promoAdEnabled is bool)
+      && (!('promoAdAutoDate' in data) || data.promoAdAutoDate is bool)
+      && (!('promoAdCategoryId' in data) || (data.promoAdCategoryId is string && data.promoAdCategoryId.size() <= 64))
+      && (!('promoAdTitleAr' in data) || (data.promoAdTitleAr is string && data.promoAdTitleAr.size() <= 120))
+      && (!('promoAdTitleEn' in data) || (data.promoAdTitleEn is string && data.promoAdTitleEn.size() <= 120))
+      && (!('promoAdTitleFr' in data) || (data.promoAdTitleFr is string && data.promoAdTitleFr.size() <= 120))
+      && (!('promoAdTitleDe' in data) || (data.promoAdTitleDe is string && data.promoAdTitleDe.size() <= 120))
+      && (!('promoAdTitleRu' in data) || (data.promoAdTitleRu is string && data.promoAdTitleRu.size() <= 120))
+      && (!('promoAdDescAr' in data) || (data.promoAdDescAr is string && data.promoAdDescAr.size() <= 400))
+      && (!('promoAdDescEn' in data) || (data.promoAdDescEn is string && data.promoAdDescEn.size() <= 400))
+      && (!('promoAdDescFr' in data) || (data.promoAdDescFr is string && data.promoAdDescFr.size() <= 400))
+      && (!('promoAdDescDe' in data) || (data.promoAdDescDe is string && data.promoAdDescDe.size() <= 400))
+      && (!('promoAdDescRu' in data) || (data.promoAdDescRu is string && data.promoAdDescRu.size() <= 400))
+      && (!('promoAdImages' in data) || (
+        data.promoAdImages is list
+        && data.promoAdImages.size() <= 6
+        && (data.promoAdImages.size() < 1 || (data.promoAdImages[0] is string && data.promoAdImages[0].size() <= 220000))
+        && (data.promoAdImages.size() < 2 || (data.promoAdImages[1] is string && data.promoAdImages[1].size() <= 220000))
+        && (data.promoAdImages.size() < 3 || (data.promoAdImages[2] is string && data.promoAdImages[2].size() <= 220000))
+        && (data.promoAdImages.size() < 4 || (data.promoAdImages[3] is string && data.promoAdImages[3].size() <= 220000))
+        && (data.promoAdImages.size() < 5 || (data.promoAdImages[4] is string && data.promoAdImages[4].size() <= 220000))
+        && (data.promoAdImages.size() < 6 || (data.promoAdImages[5] is string && data.promoAdImages[5].size() <= 220000))
+      ))
       && data.updatedAt is timestamp;
     }
 
@@ -416,7 +443,17 @@ service cloud.firestore {
       allow get: if isValidId(settingId);
       allow list: if isAdmin() || hasPerm('settings');
       allow create: if (isAdmin() || hasPerm('settings')) && isValidId(settingId) && isValidCafeSettings(incoming()) && incoming().updatedAt == request.time;
-      allow update: if (isAdmin() || hasPerm('settings')) && isValidId(settingId) && isValidCafeSettings(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isValidId(settingId) && isValidCafeSettings(incoming()) && incoming().updatedAt == request.time && (
+        isAdmin() ||
+        hasPerm('settings') ||
+        (hasPerm('deals') && incoming().diff(existing()).affectedKeys().hasOnly([
+          'todaysOffersTitle', 'todaysOffersSubtitle',
+          'promoAdEnabled', 'promoAdAutoDate', 'promoAdCategoryId',
+          'promoAdTitleAr', 'promoAdTitleEn', 'promoAdTitleFr', 'promoAdTitleDe', 'promoAdTitleRu',
+          'promoAdDescAr', 'promoAdDescEn', 'promoAdDescFr', 'promoAdDescDe', 'promoAdDescRu',
+          'promoAdImages', 'updatedAt'
+        ]))
+      );
       allow delete: if (isAdmin() || hasPerm('settings')) && isValidId(settingId);
     }
 

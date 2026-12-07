@@ -1,6 +1,7 @@
 import React from 'react';
 import { Anchor, Coffee, Compass, Droplets, LifeBuoy, Shell, Ship, Sun, Waves } from 'lucide-react';
-import { ExclusiveDeal, Language, MenuCategory, MenuItem } from '../types/cafe';
+import { CafeSettings, ExclusiveDeal, Language, MenuCategory, MenuItem } from '../types/cafe';
+import { DEFAULT_PROMO_AD } from '../data/seedData';
 
 export function resolveAssetUrl(url?: string): string {
   if (!url) return '';
@@ -83,6 +84,57 @@ export function getDealTitle(deal: ExclusiveDeal, lang: Language): string {
     default:
       return deal.titleEn;
   }
+}
+
+export function getPromoAdTitle(settings: CafeSettings, lang: Language): string {
+  const customAr = settings.promoAdTitleAr?.trim();
+  const customEn = settings.promoAdTitleEn?.trim();
+  const customFr = settings.promoAdTitleFr?.trim();
+  const customDe = settings.promoAdTitleDe?.trim();
+  const customRu = settings.promoAdTitleRu?.trim();
+  const hasAnyCustom = Boolean(customAr || customEn || customFr || customDe || customRu);
+
+  switch (lang) {
+    case 'ar':
+      return customAr || customEn || (hasAnyCustom ? '' : DEFAULT_PROMO_AD.titleAr);
+    case 'fr':
+      return customFr || customEn || customAr || (hasAnyCustom ? '' : DEFAULT_PROMO_AD.titleFr);
+    case 'de':
+      return customDe || customEn || customAr || (hasAnyCustom ? '' : DEFAULT_PROMO_AD.titleDe);
+    case 'ru':
+      return customRu || customEn || customAr || (hasAnyCustom ? '' : DEFAULT_PROMO_AD.titleRu);
+    default:
+      return customEn || customAr || (hasAnyCustom ? '' : DEFAULT_PROMO_AD.titleEn);
+  }
+}
+
+export function getPromoAdDesc(settings: CafeSettings, lang: Language): string {
+  const customAr = settings.promoAdDescAr?.trim();
+  const customEn = settings.promoAdDescEn?.trim();
+  const customFr = settings.promoAdDescFr?.trim();
+  const customDe = settings.promoAdDescDe?.trim();
+  const customRu = settings.promoAdDescRu?.trim();
+  const hasAnyCustom = Boolean(customAr || customEn || customFr || customDe || customRu);
+
+  switch (lang) {
+    case 'ar':
+      return customAr || customEn || (hasAnyCustom ? '' : DEFAULT_PROMO_AD.descAr);
+    case 'fr':
+      return customFr || customEn || customAr || (hasAnyCustom ? '' : DEFAULT_PROMO_AD.descFr);
+    case 'de':
+      return customDe || customEn || customAr || (hasAnyCustom ? '' : DEFAULT_PROMO_AD.descDe);
+    case 'ru':
+      return customRu || customEn || customAr || (hasAnyCustom ? '' : DEFAULT_PROMO_AD.descRu);
+    default:
+      return customEn || customAr || (hasAnyCustom ? '' : DEFAULT_PROMO_AD.descEn);
+  }
+}
+
+export function getPromoAdImages(settings: CafeSettings): string[] {
+  if (settings.promoAdImages === undefined) {
+    return [...DEFAULT_PROMO_AD.images];
+  }
+  return settings.promoAdImages.filter((u) => typeof u === 'string' && u.trim().length > 0);
 }
 
 export const MaritimeIcon: React.FC<{ name: string; className?: string }> = ({

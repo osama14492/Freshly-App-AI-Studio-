@@ -3614,6 +3614,27 @@ export default function App() {
             nfcSoftPosEnabled: s.nfcSoftPosEnabled !== false,
             nfcSoftPosProvider: s.nfcSoftPosProvider || 'paymob_tap',
             gatewayMerchantLabel: typeof s.gatewayMerchantLabel === 'string' ? s.gatewayMerchantLabel.slice(0, 80) : '',
+            promoAdEnabled: s.promoAdEnabled !== false,
+            promoAdAutoDate: s.promoAdAutoDate !== false,
+            promoAdCategoryId: typeof s.promoAdCategoryId === 'string' ? s.promoAdCategoryId.slice(0, 64) : 'hot_drinks',
+            promoAdTitleAr: typeof s.promoAdTitleAr === 'string' ? s.promoAdTitleAr.slice(0, 120) : '',
+            promoAdTitleEn: typeof s.promoAdTitleEn === 'string' ? s.promoAdTitleEn.slice(0, 120) : '',
+            promoAdTitleFr: typeof s.promoAdTitleFr === 'string' ? s.promoAdTitleFr.slice(0, 120) : '',
+            promoAdTitleDe: typeof s.promoAdTitleDe === 'string' ? s.promoAdTitleDe.slice(0, 120) : '',
+            promoAdTitleRu: typeof s.promoAdTitleRu === 'string' ? s.promoAdTitleRu.slice(0, 120) : '',
+            promoAdDescAr: typeof s.promoAdDescAr === 'string' ? s.promoAdDescAr.slice(0, 400) : '',
+            promoAdDescEn: typeof s.promoAdDescEn === 'string' ? s.promoAdDescEn.slice(0, 400) : '',
+            promoAdDescFr: typeof s.promoAdDescFr === 'string' ? s.promoAdDescFr.slice(0, 400) : '',
+            promoAdDescDe: typeof s.promoAdDescDe === 'string' ? s.promoAdDescDe.slice(0, 400) : '',
+            promoAdDescRu: typeof s.promoAdDescRu === 'string' ? s.promoAdDescRu.slice(0, 400) : '',
+            ...(Array.isArray(s.promoAdImages)
+              ? {
+                  promoAdImages: s.promoAdImages
+                    .filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
+                    .slice(0, 6)
+                    .map((u) => u.slice(0, 210000)),
+                }
+              : {}),
             updatedAt: serverTimestamp(),
           })
         );
@@ -3756,6 +3777,27 @@ export default function App() {
       nfcSoftPosEnabled: next.nfcSoftPosEnabled !== false,
       nfcSoftPosProvider: next.nfcSoftPosProvider || 'paymob_tap',
       gatewayMerchantLabel: typeof next.gatewayMerchantLabel === 'string' ? next.gatewayMerchantLabel.slice(0, 80) : '',
+      promoAdEnabled: next.promoAdEnabled !== false,
+      promoAdAutoDate: next.promoAdAutoDate !== false,
+      promoAdCategoryId: typeof next.promoAdCategoryId === 'string' ? next.promoAdCategoryId.slice(0, 64) : 'hot_drinks',
+      promoAdTitleAr: typeof next.promoAdTitleAr === 'string' ? next.promoAdTitleAr.slice(0, 120) : '',
+      promoAdTitleEn: typeof next.promoAdTitleEn === 'string' ? next.promoAdTitleEn.slice(0, 120) : '',
+      promoAdTitleFr: typeof next.promoAdTitleFr === 'string' ? next.promoAdTitleFr.slice(0, 120) : '',
+      promoAdTitleDe: typeof next.promoAdTitleDe === 'string' ? next.promoAdTitleDe.slice(0, 120) : '',
+      promoAdTitleRu: typeof next.promoAdTitleRu === 'string' ? next.promoAdTitleRu.slice(0, 120) : '',
+      promoAdDescAr: typeof next.promoAdDescAr === 'string' ? next.promoAdDescAr.slice(0, 400) : '',
+      promoAdDescEn: typeof next.promoAdDescEn === 'string' ? next.promoAdDescEn.slice(0, 400) : '',
+      promoAdDescFr: typeof next.promoAdDescFr === 'string' ? next.promoAdDescFr.slice(0, 400) : '',
+      promoAdDescDe: typeof next.promoAdDescDe === 'string' ? next.promoAdDescDe.slice(0, 400) : '',
+      promoAdDescRu: typeof next.promoAdDescRu === 'string' ? next.promoAdDescRu.slice(0, 400) : '',
+      ...(Array.isArray(next.promoAdImages)
+        ? {
+            promoAdImages: next.promoAdImages
+              .filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
+              .slice(0, 6)
+              .map((u) => u.slice(0, 210000)),
+          }
+        : {}),
     };
 
     if (isPureDemo) {

@@ -45,7 +45,7 @@ jobs:
         run: |
           npm install --legacy-peer-deps
           npm run build
-          rm -rf dist/assets/aistudio
+          find dist/assets/aistudio -type f \( -name 'Screenshot_*' -o -name 'Screen_Recording_*' -o -name '2026*' \) -delete 2>/dev/null || true
 
       - name: Initialize Capacitor Android project, Plugins, Deep Link & Native Icons
         run: |

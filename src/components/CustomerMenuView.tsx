@@ -5,6 +5,8 @@ import {
   BellRing,
   Calendar,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   CreditCard,
   FileText,
@@ -18,6 +20,7 @@ import {
   ShieldCheck,
   ShoppingBag,
   Smartphone,
+  Sparkles,
   Star,
   Tag,
   Wallet,
@@ -44,7 +47,16 @@ import {
 } from '../data/seedData';
 import { TRANSLATIONS } from '../i18n/translations';
 import { formatMoney, getAllCurrencyEquivalents, getItemPriceInCurrency } from '../utils/currency';
-import { getCategoryName, getDealTitle, getItemDesc, getItemName, resolveAssetUrl } from './LocalizedHelper';
+import {
+  getCategoryName,
+  getDealTitle,
+  getItemDesc,
+  getItemName,
+  getPromoAdDesc,
+  getPromoAdImages,
+  getPromoAdTitle,
+  resolveAssetUrl,
+} from './LocalizedHelper';
 import { CoastalLogo } from './CoastalLogo';
 import { getAppTheme } from '../constants/themes';
 import { getCustomerMenuQrUrl } from '../utils/capacitorBridge';
@@ -147,6 +159,8 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
   const [roomErr, setRoomErr] = useState(false);
   const [orderSubmitError, setOrderSubmitError] = useState<string | null>(null);
   const [qrModalOpen, setQrModalOpen] = useState(false);
+  const [promoSlideIdx, setPromoSlideIdx] = useState(0);
+  const [promoPopupDismissed, setPromoPopupDismissed] = useState(false);
 
   const menuQrUrl = getCustomerMenuQrUrl();
 
@@ -237,24 +251,55 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
       setSelectedItem(null);
       setCartOpen(false);
       setQrModalOpen(false);
+      setPromoPopupDismissed(true);
     }
   }, [closeModalSignal]);
 
-  useEffect(() => {
-    onModalStateChange?.(Boolean(selectedItem || cartOpen || qrModalOpen));
-  }, [selectedItem, cartOpen, qrModalOpen, onModalStateChange]);
+  const localeCode =
+    lang === 'ar' ? 'ar-EG' : lang === 'fr' ? 'fr-FR' : lang === 'de' ? 'de-DE' : lang === 'ru' ? 'ru-RU' : 'en-US';
 
   const formattedOfferDate = useMemo(() => {
     const raw = activeDeal?.validDate;
     const d = raw && /^\d{4}-\d{2}-\d{2}$/.test(raw) ? new Date(`${raw}T12:00:00`) : new Date();
-    const locale = lang === 'ar' ? 'ar-EG' : lang === 'fr' ? 'fr-FR' : lang === 'de' ? 'de-DE' : lang === 'ru' ? 'ru-RU' : 'en-US';
-    return d.toLocaleDateString(locale, {
+    return d.toLocaleDateString(localeCode, {
       weekday: 'short',
       year: 'numeric',
       month: 'short',
       day: 'numeric',
     });
-  }, [activeDeal?.validDate, lang]);
+  }, [activeDeal?.validDate, localeCode]);
+
+  const promoAd = useMemo(() => {
+    const enabled = settings.promoAdEnabled !== false;
+    const autoDate = settings.promoAdAutoDate !== false;
+    const images = getPromoAdImages(settings);
+    const title = getPromoAdTitle(settings, lang);
+    const desc = getPromoAdDesc(settings, lang);
+    const categoryId = settings.promoAdCategoryId?.trim() || 'hot_drinks';
+    const todayDate = new Date().toLocaleDateString(localeCode, {
+      weekday: 'long',
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric',
+    });
+    return {
+      enabled,
+      autoDate,
+      images,
+      title,
+      desc,
+      categoryId,
+      todayDate,
+    };
+  }, [settings, lang, localeCode]);
+
+  const safePromoIdx = promoAd.images.length > 0 ? promoSlideIdx % promoAd.images.length : 0;
+  const hasPromoAdContent = promoAd.images.length > 0 || Boolean(promoAd.title) || Boolean(promoAd.desc);
+  const adPopupOpen = subView === 'menu' && promoAd.enabled && hasPromoAdContent && !promoPopupDismissed;
+
+  useEffect(() => {
+    onModalStateChange?.(Boolean(selectedItem || cartOpen || qrModalOpen || adPopupOpen));
+  }, [selectedItem, cartOpen, qrModalOpen, adPopupOpen, onModalStateChange]);
 
   const heroLanguages: { code: Language; label: string; flag: string }[] = [
     { code: 'ar', label: 'عربي', flag: '🇪🇬' },
@@ -678,6 +723,17 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                 </button>
 
                 <PWAInstallButton lang={lang} variant="hero" theme={theme} />
+
+                {promoAd.enabled && hasPromoAdContent && promoPopupDismissed && (
+                  <button
+                    type="button"
+                    onClick={() => setPromoPopupDismissed(false)}
+                    className={`min-h-[38px] px-3.5 rounded-xl bg-white/92 border ${theme.surfaceBorderClass} ${theme.primaryTextClass} text-xs font-semibold flex items-center gap-1.5 hover:bg-white transition-colors cursor-pointer`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5" style={{ color: theme.accentHex }} />
+                    <span>{lang === 'ar' ? 'عرض الإعلان' : 'Promo Ad'}</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -1622,6 +1678,219 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
               <div className="text-[11px] font-mono-tabular text-slate-600 break-all">
                 {settings.qrFooterText?.trim() || menuQrUrl}
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Centered QR-Immediate Promo Ad Popup Modal (Languages + Close Button -> Reveals Menu) */}
+      {adPopupOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={promoAd.title || settings.cafeName}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/78 backdrop-blur-xs p-3 sm:p-5 overflow-y-auto"
+          onClick={() => setPromoPopupDismissed(true)}
+        >
+          <div
+            className={`relative w-full max-w-lg bg-white border-2 ${theme.menuHeaderBorderClass} rounded-3xl overflow-hidden shadow-2xl my-auto max-h-[92dvh] flex flex-col`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Top Modal Header + Prominent Close Button */}
+            <div className={`px-4 py-3 ${theme.headerBgClass} border-b ${theme.headerBorderClass} text-white flex items-center justify-between gap-3 shrink-0`}>
+              <div className="min-w-0 flex flex-col gap-0.5">
+                <div className="flex items-center gap-2 text-xs sm:text-sm font-extrabold">
+                  <Sparkles className={`w-4 h-4 shrink-0 ${theme.accentTextClass}`} />
+                  <span className="truncate">
+                    {lang === 'ar'
+                      ? 'عرض فريشلي المميز'
+                      : lang === 'fr'
+                        ? 'Sélection du jour'
+                        : lang === 'de'
+                          ? 'Tages-Empfehlung'
+                          : lang === 'ru'
+                            ? 'Предложение дня'
+                            : 'FRESHLY Spotlight'}
+                  </span>
+                </div>
+                {promoAd.autoDate && (
+                  <div className={`text-[11px] font-semibold flex items-center gap-1.5 ${theme.accentTextClass} opacity-95`}>
+                    <Calendar className="w-3 h-3 shrink-0" />
+                    <span className="truncate">{promoAd.todayDate}</span>
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setPromoPopupDismissed(true)}
+                className="min-h-[40px] px-3 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+                aria-label={t.close}
+              >
+                <X className="w-4 h-4" />
+                <span>{t.close}</span>
+              </button>
+            </div>
+
+            {/* Language Switcher Bar Inside Popup */}
+            <div className={`px-3 sm:px-4 py-2 ${theme.surfaceSoftBgClass} border-b ${theme.surfaceBorderClass} flex flex-wrap items-center justify-center gap-1.5 shrink-0`}>
+              {heroLanguages.map((item) => {
+                const active = lang === item.code;
+                return (
+                  <button
+                    key={`ad_lang_${item.code}`}
+                    type="button"
+                    onClick={() => onLanguageChange(item.code)}
+                    className={`min-h-[36px] px-2.5 rounded-lg text-[11px] sm:text-xs font-bold flex items-center gap-1 border transition-all cursor-pointer whitespace-nowrap ${
+                      active
+                        ? `${theme.pillActiveGradientClass} ${theme.pillActiveTextClass} ${theme.menuHeaderBorderClass} shadow-xs`
+                        : `bg-white ${theme.surfaceBorderClass} ${theme.primaryTextClass} hover:bg-slate-50`
+                    }`}
+                  >
+                    <span>{item.label}</span>
+                    <span aria-hidden="true">{item.flag}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Scrollable Poster Gallery & Definition Body */}
+            <div className="overflow-y-auto flex-1">
+              {promoAd.images.length > 0 && (
+                <div className="bg-[#061A10]">
+                  <div className="relative aspect-square sm:aspect-[4/3] max-h-[42dvh] w-full overflow-hidden flex items-center justify-center">
+                    <img
+                      src={resolveAssetUrl(promoAd.images[safePromoIdx])}
+                      alt={promoAd.title || settings.cafeName}
+                      decoding="async"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-contain"
+                    />
+                    {promoAd.images.length > 1 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPromoSlideIdx(
+                              (prev) => (prev - 1 + promoAd.images.length) % promoAd.images.length
+                            )
+                          }
+                          className="absolute start-2.5 top-1/2 -translate-y-1/2 min-w-[40px] min-h-[40px] rounded-xl bg-slate-950/75 border border-white/25 text-white flex items-center justify-center hover:bg-slate-950 cursor-pointer"
+                          aria-label="Previous photo"
+                        >
+                          <ChevronLeft className="w-5 h-5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPromoSlideIdx((prev) => (prev + 1) % promoAd.images.length)
+                          }
+                          className="absolute end-2.5 top-1/2 -translate-y-1/2 min-w-[40px] min-h-[40px] rounded-xl bg-slate-950/75 border border-white/25 text-white flex items-center justify-center hover:bg-slate-950 cursor-pointer"
+                          aria-label="Next photo"
+                        >
+                          <ChevronRight className="w-5 h-5" />
+                        </button>
+                        <div className="absolute bottom-2.5 start-3 px-2.5 py-1 rounded-lg bg-slate-950/75 text-white text-[11px] font-mono-tabular font-semibold">
+                          {safePromoIdx + 1} / {promoAd.images.length}
+                        </div>
+                      </>
+                    )}
+                  </div>
+
+                  {promoAd.images.length > 1 && (
+                    <div className="px-3 py-2 bg-[#04120B] border-t border-white/10 flex items-center justify-center gap-2 overflow-x-auto">
+                      {promoAd.images.map((imgUrl, idx) => {
+                        const activeThumb = idx === safePromoIdx;
+                        return (
+                          <button
+                            key={`popup_promo_thumb_${idx}`}
+                            type="button"
+                            onClick={() => setPromoSlideIdx(idx)}
+                            className={`w-11 h-11 rounded-xl overflow-hidden shrink-0 border-2 transition-all cursor-pointer ${
+                              activeThumb
+                                ? 'border-emerald-400 scale-105'
+                                : 'border-white/20 opacity-70 hover:opacity-100'
+                            }`}
+                          >
+                            <img
+                              src={resolveAssetUrl(imgUrl)}
+                              alt={`${promoAd.title || 'Ad'} ${idx + 1}`}
+                              loading="lazy"
+                              decoding="async"
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {(promoAd.title || promoAd.desc) && (
+                <div className="p-4 sm:p-5 space-y-2 text-center sm:text-start">
+                  {promoAd.title && (
+                    <h2 className={`text-lg sm:text-xl font-extrabold leading-snug ${theme.primaryTextClass}`}>
+                      {promoAd.title}
+                    </h2>
+                  )}
+                  {promoAd.desc && (
+                    <p className="text-xs sm:text-sm text-slate-600 leading-relaxed whitespace-pre-line">
+                      {promoAd.desc}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Footer Action Buttons: Close to Show Menu + Order Promoted Drinks */}
+            <div className={`px-4 py-3 border-t ${theme.surfaceBorderClass} ${theme.surfaceSoftBgClass} flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0`}>
+              <button
+                type="button"
+                onClick={() => {
+                  setPromoPopupDismissed(true);
+                  const targetCat =
+                    promoAd.categoryId === 'all' ||
+                    categories.some((c) => c.id === promoAd.categoryId)
+                      ? promoAd.categoryId
+                      : 'all';
+                  selectCategoryAndScroll(targetCat);
+                }}
+                className={`flex-1 min-h-[44px] px-4 rounded-xl ${theme.primaryBtnGradientClass} border ${theme.menuHeaderBorderClass} text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 hover:brightness-110 transition-all shadow-sm cursor-pointer`}
+              >
+                <ShoppingBag className={`w-4 h-4 ${theme.accentTextClass}`} />
+                <span>
+                  {lang === 'ar'
+                    ? 'اطلب الآن من القائمة'
+                    : lang === 'fr'
+                      ? 'Commander maintenant'
+                      : lang === 'de'
+                        ? 'Jetzt bestellen'
+                        : lang === 'ru'
+                          ? 'Заказать сейчас'
+                          : 'Order Now'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setPromoPopupDismissed(true)}
+                className={`min-h-[44px] px-5 rounded-xl bg-white border ${theme.surfaceBorderClass} ${theme.primaryTextClass} text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 hover:bg-slate-50 transition-colors cursor-pointer`}
+              >
+                <X className="w-4 h-4" />
+                <span>
+                  {lang === 'ar'
+                    ? 'إغلاق وعرض المنيو'
+                    : lang === 'fr'
+                      ? 'Fermer · Voir le menu'
+                      : lang === 'de'
+                        ? 'Schließen · Menü ansehen'
+                        : lang === 'ru'
+                          ? 'Закрыть · Открыть меню'
+                          : 'Close & View Menu'}
+                </span>
+              </button>
             </div>
           </div>
         </div>

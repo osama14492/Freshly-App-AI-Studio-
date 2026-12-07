@@ -27,6 +27,30 @@ export const CATEGORY_THUMBNAILS: Record<string, string> = {
 };
 export const ORIGINAL_QR_IMAGE_PATH = '/freshly-images/printed_table_qr.jpg';
 export const ORIGINAL_QR_URL = 'https://osama14492.github.io/FRESHLY-MENU-/';
+export const DEFAULT_PROMO_AD_IMAGE =
+  '/assets/aistudio/file_00000000c0008210884520b6743cbdb6_f48a8b9c.png';
+
+export const DEFAULT_PROMO_AD = {
+  enabled: true,
+  autoDate: true,
+  categoryId: 'hot_drinks',
+  titleAr: 'هذا هو الوقت المثالي! — هوت شوكليت وهوت ماتشا طازج',
+  titleEn: 'This is the time! — Hot Chocolate & Hot Matcha',
+  titleFr: "C'est le moment ! — Chocolat Chaud & Matcha Chaud",
+  titleDe: 'Jetzt ist die Zeit! — Heiße Schokolade & Heißer Matcha',
+  titleRu: 'Это время! — Горячий шоколад и горячая матча',
+  descAr:
+    'استمتع بمشروباتنا الساخنة الفاخرة المحضّرة طازجاً على طريقتنا الخاصة: هوت شوكليت بالشوكولاتة الفاخرة الغنية أو هوت ماتشا يابانية دافئة تمنحك مزاجاً رائعاً طوال اليوم.',
+  descEn:
+    'Warm up with our freshly crafted luxury hot cups: rich velvety Hot Chocolate or vibrant ceremonial Hot Matcha brewed fresh to order.',
+  descFr:
+    'Savourez nos boissons chaudes fraîchement préparées : Chocolat Chaud onctueux au cacao pur ou Matcha Chaud cérémoniel.',
+  descDe:
+    'Genießen Sie unsere frisch zubereiteten Heißgetränke: samtige Heiße Schokolade oder feinen heißen Matcha.',
+  descRu:
+    'Согрейтесь нашими свежеприготовленными напитками: насыщенным горячим шоколадом или ароматной горячей матчей.',
+  images: [DEFAULT_PROMO_AD_IMAGE],
+};
 
 export const DEFAULT_SETTINGS: CafeSettings = {
   cafeName: 'FRESHLY · Premier Beveridge Co',
@@ -44,6 +68,20 @@ export const DEFAULT_SETTINGS: CafeSettings = {
   soundAlertsEnabled: true,
   orderAlertTone: 'maritime_bell',
   logoUrl: '',
+  promoAdEnabled: DEFAULT_PROMO_AD.enabled,
+  promoAdAutoDate: DEFAULT_PROMO_AD.autoDate,
+  promoAdCategoryId: DEFAULT_PROMO_AD.categoryId,
+  promoAdTitleAr: DEFAULT_PROMO_AD.titleAr,
+  promoAdTitleEn: DEFAULT_PROMO_AD.titleEn,
+  promoAdTitleFr: DEFAULT_PROMO_AD.titleFr,
+  promoAdTitleDe: DEFAULT_PROMO_AD.titleDe,
+  promoAdTitleRu: DEFAULT_PROMO_AD.titleRu,
+  promoAdDescAr: DEFAULT_PROMO_AD.descAr,
+  promoAdDescEn: DEFAULT_PROMO_AD.descEn,
+  promoAdDescFr: DEFAULT_PROMO_AD.descFr,
+  promoAdDescDe: DEFAULT_PROMO_AD.descDe,
+  promoAdDescRu: DEFAULT_PROMO_AD.descRu,
+  promoAdImages: [...DEFAULT_PROMO_AD.images],
 };
 
 export const INITIAL_CATEGORIES: MenuCategory[] = [
