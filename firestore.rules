@@ -214,7 +214,7 @@ service cloud.firestore {
       && data.paymentMethod in ['card', 'apple_pay', 'instapay', 'cash']
       && data.paymentStatus in ['paid', 'pending_cash', 'pending_gateway', 'refunded']
       && data.paymentRef is string && data.paymentRef.size() <= 64
-      && data.status in ['pending', 'preparing', 'ready', 'served', 'cancelled']
+      && data.status in ['pending', 'preparing', 'ready', 'on_hold', 'served', 'cancelled']
       && data.language in ['ar', 'en', 'fr', 'de', 'ru']
       && data.notes is string && data.notes.size() <= 300
       && data.createdAt is timestamp
@@ -472,10 +472,10 @@ service cloud.firestore {
         && (
           (incoming().createdAt == existing().createdAt && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
           ((isCashierOrAbove() || hasPerm('pos') || hasPerm('orders')) && (
-            (incoming().createdAt == existing().createdAt && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paymentStatus', 'updatedAt', 'notes'])) ||
+            (incoming().createdAt == existing().createdAt && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paymentStatus', 'paymentMethod', 'paymentRef', 'updatedAt', 'notes'])) ||
             incoming().diff(existing()).affectedKeys().hasOnly([
               'items', 'subtotal', 'taxAmount', 'serviceAmount', 'totalAmount',
-              'currency', 'paymentMethod', 'paymentStatus', 'status',
+              'currency', 'paymentMethod', 'paymentStatus', 'paymentRef', 'status',
               'tableNumber', 'customerAlias', 'notes', 'createdAt', 'updatedAt'
             ])
           ))

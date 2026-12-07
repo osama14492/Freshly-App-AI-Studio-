@@ -1176,6 +1176,7 @@ export default function App() {
                 currency: u.currency,
                 paymentMethod: u.paymentMethod,
                 paymentStatus: u.paymentStatus,
+                paymentRef: (u.paymentRef || '').slice(0, 64),
                 status: u.status,
                 tableNumber: u.tableNumber.slice(0, 24),
                 customerAlias: (u.customerAlias || `Room ${u.tableNumber}`).slice(0, 60),
@@ -2083,13 +2084,21 @@ export default function App() {
   const handleUpdateOrderStatus = async (
     order: CafeOrder,
     status: OrderStatus,
-    paymentStatus?: CafeOrder['paymentStatus']
+    paymentStatus?: CafeOrder['paymentStatus'],
+    extra?: { paymentMethod?: PaymentMethod; paymentRef?: string; notes?: string }
   ) => {
     const nextPaymentStatus = paymentStatus || order.paymentStatus;
+    const nextPaymentMethod = extra?.paymentMethod || order.paymentMethod;
+    const nextPaymentRef =
+      extra?.paymentRef !== undefined ? extra.paymentRef.slice(0, 64) : order.paymentRef;
+    const nextNotes = extra?.notes !== undefined ? extra.notes.slice(0, 300) : order.notes;
     const updatedOrder: CafeOrder = {
       ...order,
       status,
       paymentStatus: nextPaymentStatus,
+      paymentMethod: nextPaymentMethod,
+      paymentRef: nextPaymentRef,
+      notes: nextNotes,
       updatedAt: new Date().toISOString(),
     };
 
@@ -2133,20 +2142,37 @@ export default function App() {
       }
     };
 
+    const notifyOrderTransition = () => {
+      if (status === 'on_hold') {
+        showToast(`#${order.orderNumber} · ${t.statusOnHold}`);
+      } else if (order.status === 'on_hold' && nextPaymentStatus === 'paid') {
+        showToast(`#${order.orderNumber} · ${t.markPaid}`);
+      }
+    };
+
     if (isPureDemo) {
       applyLocalStatusAndDeduction(false);
       await recordAuditLog(
         'ORDER_STATUS',
         'order',
         order.id,
-        `#${order.orderNumber} -> ${status} (${nextPaymentStatus})`
+        `#${order.orderNumber} -> ${status} (${nextPaymentStatus} · ${nextPaymentMethod})`
       );
+      notifyOrderTransition();
       return;
     }
 
     if (activeLanBase && networkMode !== 'cloud') {
       patchLanOrder(
-        { id: order.id, status, paymentStatus: nextPaymentStatus, cloudSynced: false },
+        {
+          id: order.id,
+          status,
+          paymentStatus: nextPaymentStatus,
+          paymentMethod: nextPaymentMethod,
+          paymentRef: nextPaymentRef,
+          notes: nextNotes,
+          cloudSynced: false,
+        },
         activeLanBase
       ).catch(() => {});
     }
@@ -2164,8 +2190,9 @@ export default function App() {
         'ORDER_STATUS',
         'order',
         order.id,
-        `#${order.orderNumber} -> ${status} (${nextPaymentStatus})`
+        `#${order.orderNumber} -> ${status} (${nextPaymentStatus} · ${nextPaymentMethod})`
       );
+      notifyOrderTransition();
       return;
     }
 
@@ -2174,12 +2201,24 @@ export default function App() {
         status: OrderStatus;
         updatedAt: ReturnType<typeof serverTimestamp>;
         paymentStatus?: CafeOrder['paymentStatus'];
+        paymentMethod?: PaymentMethod;
+        paymentRef?: string;
+        notes?: string;
       } = {
         status,
         updatedAt: serverTimestamp(),
       };
       if (paymentStatus && paymentStatus !== order.paymentStatus) {
         updatePayload.paymentStatus = paymentStatus;
+      }
+      if (extra?.paymentMethod && extra.paymentMethod !== order.paymentMethod) {
+        updatePayload.paymentMethod = extra.paymentMethod;
+      }
+      if (extra?.paymentRef !== undefined && extra.paymentRef !== order.paymentRef) {
+        updatePayload.paymentRef = nextPaymentRef;
+      }
+      if (extra?.notes !== undefined && extra.notes !== order.notes) {
+        updatePayload.notes = nextNotes;
       }
       await withNetworkTimeout(updateDoc(doc(db, 'orders', order.id), updatePayload), 3500);
       if (activeLanBase && networkMode !== 'cloud') {
@@ -2189,8 +2228,9 @@ export default function App() {
         'ORDER_STATUS',
         'order',
         order.id,
-        `#${order.orderNumber} -> ${status} (${nextPaymentStatus})`
+        `#${order.orderNumber} -> ${status} (${nextPaymentStatus} · ${nextPaymentMethod})`
       );
+      notifyOrderTransition();
 
       // Smart inventory auto-deduction when moving into preparing (accumulated per inventoryId)
       if (order.status === 'pending' && status === 'preparing') {
@@ -2335,17 +2375,27 @@ export default function App() {
     paymentMethod: PaymentMethod;
     notes: string;
     paymentRef?: string;
+    hold?: boolean;
   }): Promise<CafeOrder | null> => {
+    const isHold = payload.hold === true;
     const orderId = `pos_${Date.now()}`;
-    const orderNumber = `POS-${String(Math.floor(1000 + Math.random() * 9000))}`;
+    const orderNumber = isHold
+      ? `HOLD-${String(Math.floor(1000 + Math.random() * 9000))}`
+      : `POS-${String(Math.floor(1000 + Math.random() * 9000))}`;
     const rawSubtotal = payload.items.reduce((sum, it) => sum + it.unitPrice * it.qty, 0);
     const subtotal = Number(Math.max(0, rawSubtotal - Math.max(0, payload.discountAmount)).toFixed(2));
     const taxAmount = Number(Math.max(0, payload.taxAmount).toFixed(2));
     const serviceAmount = Number(((subtotal * settings.serviceFeePercent) / 100).toFixed(2));
     const totalAmount = Number((subtotal + taxAmount + serviceAmount).toFixed(2));
-    const paymentStatus: PaymentStatus = payload.paymentMethod === 'cash' ? 'paid' : 'paid';
+    const paymentStatus: PaymentStatus = isHold
+      ? payload.paymentMethod === 'card'
+        ? 'pending_gateway'
+        : 'pending_cash'
+      : 'paid';
+    const orderStatus: OrderStatus = isHold ? 'on_hold' : 'served';
     const paymentRef = (
-      payload.paymentRef || `POS-${payload.paymentMethod.toUpperCase()}-${Math.floor(100000 + Math.random() * 900000)}`
+      payload.paymentRef ||
+      `${isHold ? 'HOLD' : 'POS'}-${payload.paymentMethod.toUpperCase()}-${Math.floor(100000 + Math.random() * 900000)}`
     ).slice(0, 64);
     const notesJoined = `${payload.discountAmount > 0 ? `[Discount ${payload.discountAmount} ${payload.currency}] ` : ''}${payload.notes}`.trim().slice(0, 300);
 
@@ -2363,7 +2413,7 @@ export default function App() {
       paymentMethod: payload.paymentMethod,
       paymentStatus,
       paymentRef,
-      status: 'served',
+      status: orderStatus,
       language: lang,
       notes: notesJoined,
       createdAt: new Date().toISOString(),
@@ -2372,8 +2422,8 @@ export default function App() {
 
     if (isPureDemo) {
       setOrders((prev) => [localOrder, ...prev]);
-      await recordAuditLog('POS_ORDER', 'order', orderId, `${orderNumber} · ${totalAmount} ${payload.currency}`);
-      showToast(`${orderNumber} · ${t.completeOrder}`);
+      await recordAuditLog(isHold ? 'POS_HOLD' : 'POS_ORDER', 'order', orderId, `${orderNumber} · ${totalAmount} ${payload.currency}`);
+      showToast(`${orderNumber} · ${isHold ? t.holdOrder : t.completeOrder}`);
       return localOrder;
     }
 
@@ -2415,8 +2465,8 @@ export default function App() {
       if (activeLanBase && networkMode !== 'cloud') {
         markLanRecordsSynced({ orderIds: [orderId] }, activeLanBase).catch(() => {});
       }
-      await recordAuditLog('POS_ORDER', 'order', orderId, `${orderNumber} · ${totalAmount} ${payload.currency}`);
-      showToast(`${orderNumber} · ${t.completeOrder}`);
+      await recordAuditLog(isHold ? 'POS_HOLD' : 'POS_ORDER', 'order', orderId, `${orderNumber} · ${totalAmount} ${payload.currency}`);
+      showToast(`${orderNumber} · ${isHold ? t.holdOrder : t.completeOrder}`);
       return localOrder;
     } catch (err) {
       if (isNetworkFailure(err)) {
@@ -3862,6 +3912,10 @@ export default function App() {
       notes: string;
     }
   ) => {
+    if (orders.some((o) => o.status === 'on_hold')) {
+      showToast(t.cannotCloseShiftWithHeldOrders);
+      return;
+    }
     const closedAtIso = new Date().toISOString();
     const closedBy = (user?.email || rememberedStaff?.email || 'local-staff').slice(0, 120);
     const closedShift: ShiftReport = {

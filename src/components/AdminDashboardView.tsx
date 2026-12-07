@@ -27,6 +27,8 @@ import {
   LogOut,
   Package,
   Palette,
+  PauseCircle,
+  PlayCircle,
   Plus,
   Printer,
   QrCode,
@@ -514,6 +516,7 @@ jobs:
 type AdminTab =
   | 'pos'
   | 'orders'
+  | 'held'
   | 'expenses'
   | 'custody'
   | 'menu'
@@ -569,7 +572,12 @@ interface AdminDashboardViewProps {
   onEnableDemo: () => void;
   onPreviewRoleChange?: (role: StaffRole) => void;
   onSeedCloud: () => Promise<void>;
-  onUpdateOrderStatus: (order: CafeOrder, status: OrderStatus, paymentStatus?: CafeOrder['paymentStatus']) => Promise<void>;
+  onUpdateOrderStatus: (
+    order: CafeOrder,
+    status: OrderStatus,
+    paymentStatus?: CafeOrder['paymentStatus'],
+    extra?: { paymentMethod?: PaymentMethod; paymentRef?: string; notes?: string }
+  ) => Promise<void>;
   onUpdateOrderInvoice: (order: CafeOrder) => Promise<void>;
   onSavePosOrder: (payload: {
     items: CafeOrder['items'];
@@ -581,6 +589,7 @@ interface AdminDashboardViewProps {
     paymentMethod: PaymentMethod;
     notes: string;
     paymentRef?: string;
+    hold?: boolean;
   }) => Promise<CafeOrder | null>;
   onSavePastOrder: (order: CafeOrder, isNew: boolean) => Promise<void>;
   onDeleteOrder: (order: CafeOrder) => Promise<void>;
@@ -1009,6 +1018,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     [orders]
   );
 
+  const heldOrders = useMemo(
+    () => orders.filter((o) => o.status === 'on_hold'),
+    [orders]
+  );
+
   const filteredOrders = useMemo(() => {
     if (orderFilter === 'all') return orders;
     return orders.filter((o) => o.status === orderFilter);
@@ -1039,9 +1053,22 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     };
   }, [reportPeriod, customFrom, customTo, t.reportDaily, t.reportWeekly, t.reportMonthly, t.reportCustom]);
 
+  const isOrderCountedInSales = (o: CafeOrder): boolean => {
+    if (o.status === 'cancelled' || o.status === 'on_hold' || o.paymentStatus === 'refunded') {
+      return false;
+    }
+    if (
+      (o.status === 'pending' || o.status === 'preparing' || o.status === 'ready') &&
+      o.paymentStatus !== 'paid'
+    ) {
+      return false;
+    }
+    return true;
+  };
+
   const reportOrders = useMemo(() => {
     return orders.filter((o) => {
-      if (o.status === 'cancelled') return false;
+      if (!isOrderCountedInSales(o)) return false;
       const ms = getOrderTimestampMs(o.createdAt);
       return ms >= reportBounds.startMs && ms <= reportBounds.endMs;
     });
@@ -1186,7 +1213,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     }
     const openedMs = getOrderTimestampMs(openShift.openedAt);
     const shiftOrders = orders.filter((o) => {
-      if (o.status === 'cancelled') return false;
+      if (!isOrderCountedInSales(o)) return false;
       return getOrderTimestampMs(o.createdAt) >= openedMs;
     });
     const totalsByCurrency: Record<Currency, number> = { EGP: 0, EUR: 0, USD: 0 };
@@ -1251,6 +1278,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   }> = [
     { id: 'pos', label: t.tabPos, icon: ShoppingCart, perm: 'pos' },
     { id: 'orders', label: t.tabOrders, icon: Coffee, perm: 'orders' },
+    { id: 'held', label: t.tabHeldOrders, icon: PauseCircle, perm: 'orders' },
     { id: 'expenses', label: t.tabExpenses, icon: Receipt, perm: 'expenses' },
     { id: 'custody', label: t.tabCustody, icon: Briefcase, perm: 'custody' },
     { id: 'menu', label: t.tabMenu, icon: Layers, perm: 'menu' },
@@ -1991,6 +2019,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           const Icon = tb.icon;
           const active = activeTab === tb.id;
           const showPendingBadge = tb.id === 'orders' && pendingOrders.length > 0;
+          const showHeldBadge = tb.id === 'held' && heldOrders.length > 0;
           return (
             <button
               key={tb.id}
@@ -2008,6 +2037,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   {pendingOrders.length}
                 </span>
               )}
+              {showHeldBadge && (
+                <span className="px-2 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[11px] font-extrabold tabular-nums">
+                  {heldOrders.length}
+                </span>
+              )}
             </button>
           );
         })}
@@ -2021,15 +2055,18 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           settings={settings}
           categories={categories}
           items={items}
+          orders={orders}
           onChangeLang={onChangeLang}
           onChangeCurrency={onChangeCurrency}
           onCompleteOrder={onSavePosOrder}
+          onUpdateOrderStatus={onUpdateOrderStatus}
           onOpenReceipt={onOpenReceipt}
           onNavigateTab={(tb) => setActiveTab(tb)}
           allowedTabs={{
             orders: effectivePerms.orders,
             analytics: effectivePerms.analytics,
             settings: effectivePerms.settings,
+            shifts: effectivePerms.shifts,
           }}
           onBackToMenu={onBackToMenu}
           onSignOut={onSignOut}
@@ -2043,7 +2080,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
-              {(['all', 'pending', 'preparing', 'ready', 'served', 'cancelled'] as const).map((st) => (
+              {(['all', 'pending', 'preparing', 'ready', 'on_hold', 'served', 'cancelled'] as const).map((st) => (
                 <button
                   key={st}
                   onClick={() => setOrderFilter(st)}
@@ -2053,7 +2090,19 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       : 'bg-white border border-sky-100 text-slate-600 hover:bg-sky-50'
                   }`}
                 >
-                  {st === 'all' ? t.allCategories : st}
+                  {st === 'all'
+                    ? t.allCategories
+                    : st === 'pending'
+                      ? t.statusPending
+                      : st === 'preparing'
+                        ? t.statusPreparing
+                        : st === 'ready'
+                          ? t.statusReady
+                          : st === 'on_hold'
+                            ? `${t.statusOnHold} (${heldOrders.length})`
+                            : st === 'served'
+                              ? t.statusServed
+                              : t.statusCancelled}
                 </button>
               ))}
             </div>
@@ -2169,8 +2218,31 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         <div className="text-[10px] text-slate-500 font-mono-tabular">
                           {eq.EGP} EGP · €{eq.EUR.toFixed(2)} · ${eq.USD.toFixed(2)}
                         </div>
-                        <div className="text-xs text-slate-500 mt-0.5">
-                          {order.status} · {order.paymentStatus}
+                        <div className="text-xs mt-1 flex items-center justify-end gap-1.5">
+                          <span
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                              order.status === 'on_hold'
+                                ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                                : order.status === 'cancelled'
+                                  ? 'bg-rose-100 text-rose-800'
+                                  : order.status === 'served'
+                                    ? 'bg-emerald-100 text-emerald-800'
+                                    : 'bg-sky-100 text-[#0B4F6C]'
+                            }`}
+                          >
+                            {order.status === 'pending'
+                              ? t.statusPending
+                              : order.status === 'preparing'
+                                ? t.statusPreparing
+                                : order.status === 'ready'
+                                  ? t.statusReady
+                                  : order.status === 'on_hold'
+                                    ? t.statusOnHold
+                                    : order.status === 'served'
+                                      ? t.statusServed
+                                      : t.statusCancelled}
+                          </span>
+                          <span className="text-[11px] text-slate-500">{order.paymentStatus}</span>
                         </div>
                       </div>
                     </div>
@@ -2216,7 +2288,62 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           {t.markServed}
                         </button>
                       )}
-                      {canEditInvoices && (order.paymentStatus === 'pending_cash' || order.paymentStatus === 'pending_gateway') && (
+                      {canEditInvoices &&
+                        order.status !== 'on_hold' &&
+                        order.status !== 'cancelled' &&
+                        !(order.status === 'served' && order.paymentStatus === 'paid') && (
+                          <button
+                            onClick={() =>
+                              onUpdateOrderStatus(
+                                order,
+                                'on_hold',
+                                order.paymentMethod === 'card' ? 'pending_gateway' : 'pending_cash'
+                              )
+                            }
+                            className="min-h-[38px] px-3 rounded-lg bg-amber-500 text-slate-950 text-xs font-bold flex items-center gap-1 hover:bg-amber-400 cursor-pointer"
+                          >
+                            <PauseCircle className="w-3.5 h-3.5" />
+                            <span>{t.holdOrder}</span>
+                          </button>
+                        )}
+                      {order.status === 'on_hold' && (
+                        <>
+                          <button
+                            onClick={() =>
+                              onUpdateOrderStatus(order, 'served', 'paid', {
+                                paymentMethod: 'cash',
+                                paymentRef: `CASH-${order.orderNumber}`,
+                              })
+                            }
+                            className="min-h-[38px] px-3 rounded-lg bg-emerald-600 text-white text-xs font-bold flex items-center gap-1 hover:bg-emerald-700 cursor-pointer"
+                          >
+                            <Wallet className="w-3.5 h-3.5" />
+                            <span>{t.settleOrderCash}</span>
+                          </button>
+                          <button
+                            onClick={() =>
+                              onUpdateOrderStatus(order, 'served', 'paid', {
+                                paymentMethod: 'card',
+                                paymentRef: `VISA-${order.orderNumber}`,
+                              })
+                            }
+                            className="min-h-[38px] px-3 rounded-lg bg-[#0F479C] text-white text-xs font-bold flex items-center gap-1 hover:brightness-110 cursor-pointer"
+                          >
+                            <CreditCard className="w-3.5 h-3.5" />
+                            <span>{t.settleOrderCard}</span>
+                          </button>
+                          <button
+                            onClick={() => onUpdateOrderStatus(order, 'preparing')}
+                            className="min-h-[38px] px-3 rounded-lg border border-sky-200 bg-white text-[#0B4F6C] text-xs font-semibold flex items-center gap-1 hover:bg-sky-50 cursor-pointer"
+                          >
+                            <PlayCircle className="w-3.5 h-3.5" />
+                            <span>{t.resumeOrder}</span>
+                          </button>
+                        </>
+                      )}
+                      {canEditInvoices &&
+                        order.status !== 'on_hold' &&
+                        (order.paymentStatus === 'pending_cash' || order.paymentStatus === 'pending_gateway') && (
                         <>
                           {order.paymentMethod === 'card' && order.paymentStatus === 'pending_gateway' && (() => {
                             const handoff = buildSoftPosHandoff({
@@ -2300,6 +2427,204 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           )}
         </div>
       )}
+
+      {/* DEDICATED TAB: HELD ORDERS (الأوردرات المعلقة لحين السداد) */}
+      {activeTab === 'held' && effectivePerms.orders && (() => {
+        const heldTotalEgp = heldOrders.reduce(
+          (sum, o) => sum + convertAmount(o.totalAmount, o.currency, 'EGP', settings),
+          0
+        );
+        return (
+          <div className="space-y-4">
+            <div className="bg-white border border-amber-200 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4 shadow-xs">
+              <div className="flex items-start gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-amber-100 border border-amber-300 text-amber-900 flex items-center justify-center shrink-0">
+                  <PauseCircle className="w-6 h-6" />
+                </div>
+                <div>
+                  <h3 className="text-base sm:text-lg font-extrabold text-[#06283D]">
+                    {t.tabHeldOrders} ({heldOrders.length})
+                  </h3>
+                  <p className="text-xs text-slate-600 mt-0.5 max-w-2xl">
+                    {lang === 'ar'
+                      ? 'جميع الطلبات المعلقة (هولد) تبقى هنا ولا تدخل في المبيعات أو تقارير الأرباح حتى يتم تسديدها، ولا يمكن إقفال الوردية قبل سدادها أو إلغائها.'
+                      : 'Held orders stay excluded from sales and Z-reports until settled, and shift closing remains locked while any held order is unpaid.'}
+                  </p>
+                </div>
+              </div>
+              <div className="text-end bg-amber-50 border border-amber-200 rounded-xl px-4 py-2.5">
+                <div className="text-[11px] text-amber-900 font-semibold">
+                  {lang === 'ar' ? 'إجمالي المبالغ المعلقة (غير مسددة)' : 'Total Unpaid Held Value'}
+                </div>
+                <div className="text-lg font-extrabold text-[#06283D] tabular-nums">
+                  {formatMoney(heldTotalEgp, 'EGP', lang)}
+                </div>
+              </div>
+            </div>
+
+            {heldOrders.length === 0 ? (
+              <div className="bg-white border border-emerald-200 rounded-2xl p-10 text-center space-y-2">
+                <CheckCircle2 className="w-10 h-10 text-emerald-600 mx-auto" />
+                <div className="text-sm font-bold text-[#06283D]">{t.heldOrdersEmpty}</div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {heldOrders.map((order) => {
+                  const eq = getAllCurrencyEquivalents(order.totalAmount, order.currency, settings);
+                  const handoff = buildSoftPosHandoff({
+                    provider: settings.nfcSoftPosProvider || 'paymob_tap',
+                    amount: order.totalAmount,
+                    currency: order.currency,
+                    orderNumber: order.orderNumber,
+                  });
+                  return (
+                    <div
+                      key={order.id}
+                      className="bg-white border-2 border-amber-300 rounded-2xl p-5 space-y-4 shadow-xs"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="px-2 py-0.5 rounded-md bg-amber-500 text-slate-950 text-[10px] font-extrabold">
+                              HOLD
+                            </span>
+                            <span className="text-xs text-slate-500 font-mono-tabular">
+                              #{order.orderNumber} · {t.roomLabel} {order.tableNumber}
+                            </span>
+                          </div>
+                          <h4 className="text-base font-bold text-[#06283D] mt-1">
+                            {order.customerAlias}
+                          </h4>
+                          <div className="text-[11px] text-slate-500 font-mono-tabular mt-0.5">
+                            {new Date(getOrderTimestampMs(order.createdAt)).toLocaleString()}
+                          </div>
+                        </div>
+                        <div className="text-end">
+                          <div className="text-lg font-extrabold text-[#0B4F6C] tabular-nums">
+                            {formatMoney(order.totalAmount, order.currency, lang)}
+                          </div>
+                          <div className="text-[10px] text-slate-500 font-mono-tabular">
+                            {eq.EGP} EGP · €{eq.EUR.toFixed(2)} · ${eq.USD.toFixed(2)}
+                          </div>
+                          <div className="text-[11px] font-bold text-amber-800 mt-0.5">
+                            {t.statusOnHold}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-3 space-y-1.5 text-xs">
+                        {order.items.map((it, idx) => (
+                          <div key={`${it.itemId}_${idx}`} className="flex justify-between">
+                            <span className="font-semibold text-[#06283D]">
+                              {it.qty}× {it.name}
+                            </span>
+                            <span className="tabular-nums text-slate-700 font-medium">
+                              {formatMoney(it.unitPrice * it.qty, order.currency, lang)}
+                            </span>
+                          </div>
+                        ))}
+                        {order.notes && (
+                          <div className="pt-1.5 border-t border-amber-200 text-slate-600">{order.notes}</div>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateOrderStatus(order, 'served', 'paid', {
+                              paymentMethod: 'cash',
+                              paymentRef: `CASH-${order.orderNumber}`,
+                            })
+                          }
+                          className="min-h-[40px] px-3.5 rounded-xl bg-emerald-600 text-white text-xs font-extrabold flex items-center gap-1.5 hover:bg-emerald-700 cursor-pointer"
+                        >
+                          <Wallet className="w-4 h-4" />
+                          <span>{t.settleOrderCash}</span>
+                        </button>
+
+                        {handoff.deepLinkUrl && (
+                          <a
+                            href={handoff.deepLinkUrl}
+                            className="min-h-[40px] px-3.5 rounded-xl bg-[#0284C7] text-white text-xs font-bold flex items-center gap-1.5 hover:bg-[#0369A1]"
+                          >
+                            <Smartphone className="w-4 h-4" />
+                            <span>{lang === 'ar' ? 'فتح SoftPOS NFC' : 'Open SoftPOS NFC'}</span>
+                          </a>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateOrderStatus(order, 'served', 'paid', {
+                              paymentMethod: 'card',
+                              paymentRef: `VISA-${order.orderNumber}`,
+                            })
+                          }
+                          className="min-h-[40px] px-3.5 rounded-xl bg-[#0F479C] text-white text-xs font-extrabold flex items-center gap-1.5 hover:brightness-110 cursor-pointer"
+                        >
+                          <CreditCard className="w-4 h-4" />
+                          <span>{t.settleOrderCard}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => onUpdateOrderStatus(order, 'preparing')}
+                          className="min-h-[40px] px-3 rounded-xl border border-sky-200 bg-white text-[#0B4F6C] text-xs font-semibold flex items-center gap-1 hover:bg-sky-50 cursor-pointer"
+                        >
+                          <PlayCircle className="w-3.5 h-3.5" />
+                          <span>{t.resumeOrder}</span>
+                        </button>
+
+                        {canEditInvoices && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsNewPastOrder(false);
+                              const ms = getOrderTimestampMs(order.createdAt);
+                              const localDt = new Date(ms - new Date().getTimezoneOffset() * 60000)
+                                .toISOString()
+                                .slice(0, 16);
+                              setOrderDateInput(localDt);
+                              setEditingOrder({
+                                ...order,
+                                items: order.items.map((it) => ({ ...it })),
+                              });
+                            }}
+                            className="min-h-[40px] px-3 rounded-xl border border-sky-200 bg-sky-50 text-[#0B4F6C] text-xs font-semibold flex items-center gap-1 hover:bg-sky-100 cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            <span>{t.editInvoice}</span>
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => onOpenReceipt(order)}
+                          className="min-h-[40px] px-3 rounded-xl border border-sky-200 text-[#0B4F6C] text-xs font-medium flex items-center gap-1 hover:bg-sky-50 cursor-pointer"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          <span>{t.printThermal}</span>
+                        </button>
+
+                        {canEditInvoices && (
+                          <button
+                            type="button"
+                            onClick={() => onUpdateOrderStatus(order, 'cancelled')}
+                            className="min-h-[40px] px-3 rounded-xl border border-rose-200 text-rose-700 text-xs font-medium hover:bg-rose-50 cursor-pointer"
+                          >
+                            {t.cancelOrder}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* TAB: OPERATING EXPENSES MANAGEMENT */}
       {activeTab === 'expenses' && effectivePerms.expenses && (() => {
@@ -5952,7 +6277,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   <form
                     onSubmit={async (e) => {
                       e.preventDefault();
-                      if (busyShift) return;
+                      if (busyShift || heldOrders.length > 0) return;
                       setBusyShift(true);
                       try {
                         await onCloseShift(openShift, {
@@ -5972,6 +6297,33 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     }}
                     className="space-y-4"
                   >
+                    {heldOrders.length > 0 && (
+                      <div className="rounded-xl border-2 border-rose-300 bg-rose-50 p-3.5 space-y-2.5">
+                        <div className="flex items-start gap-2 text-xs font-bold text-rose-900">
+                          <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                          <span>
+                            {lang === 'ar'
+                              ? `لا يمكن إقفال الوردية الآن! يوجد ${heldOrders.length} أوردر معلق (هولد) غير مسدد بقيمة ${formatMoney(
+                                  heldOrders.reduce(
+                                    (s, o) => s + convertAmount(o.totalAmount, o.currency, 'EGP', settings),
+                                    0
+                                  ),
+                                  'EGP',
+                                  lang
+                                )}. يرجى تحصيلها أو إلغاؤها أولاً.`
+                              : `${t.cannotCloseShiftWithHeldOrders} (${heldOrders.length})`}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('held')}
+                          className="w-full min-h-[38px] px-3 rounded-lg bg-rose-700 text-white text-xs font-extrabold hover:bg-rose-800 cursor-pointer"
+                        >
+                          {lang === 'ar' ? 'فتح صفحة الأوردرات المعلقة للسداد' : 'Open Held Orders to Settle'}
+                        </button>
+                      </div>
+                    )}
+
                     <div className="grid grid-cols-2 gap-3 text-xs">
                       <div className="p-3 rounded-xl bg-[#F4FAFC] border border-sky-100">
                         <div className="text-slate-500">{t.openingCash}</div>
@@ -6029,10 +6381,18 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
                     <button
                       type="submit"
-                      disabled={busyShift}
-                      className="w-full min-h-[46px] rounded-xl bg-[#06283D] text-white text-sm font-semibold hover:bg-[#0B4F6C] cursor-pointer"
+                      disabled={busyShift || heldOrders.length > 0}
+                      className={`w-full min-h-[46px] rounded-xl text-white text-sm font-semibold transition-colors ${
+                        heldOrders.length > 0
+                          ? 'bg-slate-400 cursor-not-allowed opacity-75'
+                          : 'bg-[#06283D] hover:bg-[#0B4F6C] cursor-pointer'
+                      }`}
                     >
-                      {t.closeShift}
+                      {heldOrders.length > 0
+                        ? lang === 'ar'
+                          ? `إقفال الوردية محجوب (${heldOrders.length} أوردر معلق)`
+                          : `Close Shift Blocked (${heldOrders.length} Held)`
+                        : t.closeShift}
                     </button>
                   </form>
                 )}
@@ -7009,6 +7369,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   <option value="pending">{t.statusPending}</option>
                   <option value="preparing">{t.statusPreparing}</option>
                   <option value="ready">{t.statusReady}</option>
+                  <option value="on_hold">{t.statusOnHold}</option>
                   <option value="served">{t.statusServed}</option>
                   <option value="cancelled">{t.statusCancelled}</option>
                 </select>

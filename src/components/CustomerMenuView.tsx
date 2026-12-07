@@ -450,7 +450,9 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                   <div className="text-lg font-bold text-[#05384C] mt-1">
                     {activeOrder.status === 'cancelled'
                       ? t.statusCancelled
-                      : steps[Math.max(0, currentIndex)]?.label}
+                      : activeOrder.status === 'on_hold'
+                        ? t.statusOnHold
+                        : steps[Math.max(0, currentIndex)]?.label}
                   </div>
                 </div>
                 <div className="text-end">

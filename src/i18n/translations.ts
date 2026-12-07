@@ -69,6 +69,7 @@ export interface Translations {
   statusPreparing: string;
   statusReady: string;
   statusServed: string;
+  statusOnHold: string;
   statusCancelled: string;
   viewReceipt: string;
   printThermal: string;
@@ -85,6 +86,7 @@ export interface Translations {
   demoModeBanner: string;
   seedCloudBtn: string;
   tabOrders: string;
+  tabHeldOrders: string;
   tabMenu: string;
   tabInventory: string;
   tabAnalytics: string;
@@ -98,6 +100,13 @@ export interface Translations {
   markReady: string;
   markServed: string;
   markPaid: string;
+  holdOrder: string;
+  settleOrderCash: string;
+  settleOrderCard: string;
+  resumeOrder: string;
+  heldOrdersEmpty: string;
+  settledOrdersToday: string;
+  cannotCloseShiftWithHeldOrders: string;
   cancelOrder: string;
   editInvoice: string;
   editPrice: string;
@@ -350,6 +359,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     statusPreparing: 'قيد التحضير بالبار',
     statusReady: 'جاهز للتوصيل',
     statusServed: 'تم التوصيل',
+    statusOnHold: 'معلق (هولد لحين السداد)',
     statusCancelled: 'ملغي',
     viewReceipt: 'عرض الفاتورة متعددة العملات',
     printThermal: 'طباعة حرارية فورية',
@@ -366,6 +376,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     demoModeBanner: 'وضع المعاينة المحلية — سجّل بحساب الإدارة للمزامنة والنسخ السحابي الفعلي.',
     seedCloudBtn: 'مزامنة وتهيئة البيانات الأولية للسحابة',
     tabOrders: 'الطلبات والفواتير',
+    tabHeldOrders: 'الأوردرات المعلقة',
     tabMenu: 'المنيو والأسعار',
     tabInventory: 'المخزون الذكي',
     tabAnalytics: 'التقارير والتحليلات',
@@ -379,6 +390,13 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     markReady: 'جاهز الآن',
     markServed: 'تم التسليم',
     markPaid: 'تأكيد التحصيل',
+    holdOrder: 'تعليق (هولد)',
+    settleOrderCash: 'تسديد كاش',
+    settleOrderCard: 'تسديد فيزا / NFC',
+    resumeOrder: 'استئناف التحضير',
+    heldOrdersEmpty: 'لا توجد أوردرات معلقة حالياً — يمكنك إقفال الوردية بأمان.',
+    settledOrdersToday: 'الأوردرات المسددة اليوم',
+    cannotCloseShiftWithHeldOrders: 'لا يمكن إقفال الوردية لوجود أوردرات معلقة غير مسددة — يرجى سدادها أو إلغاؤها أولاً.',
     cancelOrder: 'إلغاء',
     editInvoice: 'تعديل السعر والفاتورة',
     editPrice: 'تعديل السعر',
@@ -640,6 +658,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     statusPreparing: 'Brewing in Kitchen',
     statusReady: 'Ready for Delivery',
     statusServed: 'Delivered',
+    statusOnHold: 'On Hold (Unpaid)',
     statusCancelled: 'Cancelled',
     viewReceipt: 'Multi-Currency Invoice',
     printThermal: 'Instant Thermal Print',
@@ -656,6 +675,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     demoModeBanner: 'Local Preview Mode — Sign in with manager Google account for live cloud sync.',
     seedCloudBtn: 'Sync Initial Coastal Catalog to Cloud',
     tabOrders: 'Orders & Invoices',
+    tabHeldOrders: 'Held Orders',
     tabMenu: 'Menu & Prices',
     tabInventory: 'Smart Inventory',
     tabAnalytics: 'Sales Reports',
@@ -669,6 +689,13 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     markReady: 'Mark Ready',
     markServed: 'Mark Delivered',
     markPaid: 'Confirm Paid',
+    holdOrder: 'Hold Order',
+    settleOrderCash: 'Settle Cash',
+    settleOrderCard: 'Settle Visa / NFC',
+    resumeOrder: 'Resume Preparing',
+    heldOrdersEmpty: 'No held orders right now — safe to close the shift.',
+    settledOrdersToday: 'Settled Orders Today',
+    cannotCloseShiftWithHeldOrders: 'Cannot close shift while held orders remain unpaid — please settle or cancel them first.',
     cancelOrder: 'Cancel',
     editInvoice: 'Edit Price & Invoice',
     editPrice: 'Edit Price',
@@ -930,6 +957,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     statusPreparing: 'En préparation',
     statusReady: 'Prêt',
     statusServed: 'Livré',
+    statusOnHold: 'En attente (Hold)',
     statusCancelled: 'Annulé',
     viewReceipt: 'Facture Multidevises',
     printThermal: 'Impression Thermique',
@@ -946,6 +974,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     demoModeBanner: 'Mode Aperçu — Connectez-vous pour la synchronisation Cloud.',
     seedCloudBtn: 'Initialiser les données Cloud',
     tabOrders: 'Commandes & Factures',
+    tabHeldOrders: 'Commandes en Hold',
     tabMenu: 'Menu & Prix',
     tabInventory: 'Stock Intelligent',
     tabAnalytics: 'Rapports',
@@ -959,6 +988,13 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     markReady: 'Prêt',
     markServed: 'Livré',
     markPaid: 'Encaisser',
+    holdOrder: 'Mettre en Hold',
+    settleOrderCash: 'Encaisser Espèces',
+    settleOrderCard: 'Encaisser Visa / NFC',
+    resumeOrder: 'Reprendre',
+    heldOrdersEmpty: 'Aucune commande en attente — clôture du service autorisée.',
+    settledOrdersToday: 'Commandes réglées aujourd’hui',
+    cannotCloseShiftWithHeldOrders: 'Impossible de clôturer le service tant que des commandes restent en Hold non réglées.',
     cancelOrder: 'Annuler',
     editInvoice: 'Modifier Prix & Facture',
     editPrice: 'Modifier Prix',
@@ -1220,6 +1256,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     statusPreparing: 'In Zubereitung',
     statusReady: 'Bereit zur Lieferung',
     statusServed: 'Geliefert',
+    statusOnHold: 'Zurückgestellt (Hold)',
     statusCancelled: 'Storniert',
     viewReceipt: 'Mehrwährungs-Beleg',
     printThermal: 'Thermodruck',
@@ -1236,6 +1273,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     demoModeBanner: 'Vorschaumodus — Für Cloud-Sync bitte anmelden.',
     seedCloudBtn: 'Startdaten in Cloud laden',
     tabOrders: 'Bestellungen & Rechnungen',
+    tabHeldOrders: 'Hold-Bestellungen',
     tabMenu: 'Menü & Preise',
     tabInventory: 'Smart-Inventar',
     tabAnalytics: 'Berichte',
@@ -1249,6 +1287,13 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     markReady: 'Fertig',
     markServed: 'Geliefert',
     markPaid: 'Bezahlt',
+    holdOrder: 'Zurückstellen',
+    settleOrderCash: 'Bar begleichen',
+    settleOrderCard: 'Mit Visa / NFC zahlen',
+    resumeOrder: 'Fortsetzen',
+    heldOrdersEmpty: 'Keine offenen Hold-Bestellungen — Schichtabschluss möglich.',
+    settledOrdersToday: 'Heute bezahlte Bestellungen',
+    cannotCloseShiftWithHeldOrders: 'Schicht kann nicht geschlossen werden, solange unbezahlte Hold-Bestellungen offen sind.',
     cancelOrder: 'Stornieren',
     editInvoice: 'Preis & Rechnung bearbeiten',
     editPrice: 'Preis ändern',
@@ -1510,6 +1555,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     statusPreparing: 'Готовится в баре',
     statusReady: 'Готов к доставке',
     statusServed: 'Доставлен',
+    statusOnHold: 'Отложен (Hold)',
     statusCancelled: 'Отменён',
     viewReceipt: 'Мультивалютный чек',
     printThermal: 'Термопечать чека',
@@ -1526,6 +1572,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     demoModeBanner: 'Режим просмотра — войдите для облачной синхронизации.',
     seedCloudBtn: 'Загрузить стартовое меню в облако',
     tabOrders: 'Заказы и Счета',
+    tabHeldOrders: 'Отложенные',
     tabMenu: 'Меню и Цены',
     tabInventory: 'Умный склад',
     tabAnalytics: 'Отчёты и Аналитика',
@@ -1539,6 +1586,13 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     markReady: 'Готово',
     markServed: 'Доставлено',
     markPaid: 'Оплачено',
+    holdOrder: 'Отложить (Hold)',
+    settleOrderCash: 'Оплатить наличными',
+    settleOrderCard: 'Оплатить Visa / NFC',
+    resumeOrder: 'Вернуть в работу',
+    heldOrdersEmpty: 'Нет отложенных заказов — смену можно закрывать.',
+    settledOrdersToday: 'Оплаченные сегодня',
+    cannotCloseShiftWithHeldOrders: 'Нельзя закрыть смену, пока есть неоплаченные отложенные заказы.',
     cancelOrder: 'Отмена',
     editInvoice: 'Изменить цену и счёт',
     editPrice: 'Изменить цену',

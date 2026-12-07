@@ -149,7 +149,7 @@
         "paymentMethod": { "type": "string", "enum": ["card", "apple_pay", "instapay", "cash"] },
         "paymentStatus": { "type": "string", "enum": ["paid", "pending_cash", "pending_gateway", "refunded"] },
         "paymentRef": { "type": "string", "maxLength": 64 },
-        "status": { "type": "string", "enum": ["pending", "preparing", "ready", "served", "cancelled"] },
+        "status": { "type": "string", "enum": ["pending", "preparing", "ready", "on_hold", "served", "cancelled"] },
         "language": { "type": "string", "enum": ["ar", "en", "fr", "de", "ru"] },
         "notes": { "type": "string", "maxLength": 300 },
         "createdAt": { "type": "string", "format": "date-time" },

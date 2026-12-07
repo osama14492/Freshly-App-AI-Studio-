@@ -2,14 +2,18 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
   Check,
+  CheckCircle2,
   ChevronDown,
   ClipboardList,
+  Clock,
   CreditCard,
   Home,
   LayoutGrid,
   LogOut,
   Minus,
+  PauseCircle,
   Percent,
+  PlayCircle,
   Plus,
   Printer,
   Search,
@@ -30,6 +34,7 @@ import {
   Language,
   MenuCategory,
   MenuItem,
+  OrderStatus,
   PaymentMethod,
 } from '../types/cafe';
 import { TRANSLATIONS } from '../i18n/translations';
@@ -56,6 +61,7 @@ interface PosCashierPanelProps {
   settings: CafeSettings;
   categories: MenuCategory[];
   items: MenuItem[];
+  orders?: CafeOrder[];
   onChangeLang: (l: Language) => void;
   onChangeCurrency: (c: Currency) => void;
   onCompleteOrder: (payload: {
@@ -68,13 +74,21 @@ interface PosCashierPanelProps {
     paymentMethod: PaymentMethod;
     notes: string;
     paymentRef?: string;
+    hold?: boolean;
   }) => Promise<CafeOrder | null>;
+  onUpdateOrderStatus?: (
+    order: CafeOrder,
+    status: OrderStatus,
+    paymentStatus?: CafeOrder['paymentStatus'],
+    extra?: { paymentMethod?: PaymentMethod; paymentRef?: string; notes?: string }
+  ) => Promise<void>;
   onOpenReceipt: (order: CafeOrder) => void;
-  onNavigateTab: (tab: 'orders' | 'analytics' | 'settings') => void;
+  onNavigateTab: (tab: 'orders' | 'held' | 'analytics' | 'settings' | 'shifts') => void;
   allowedTabs?: {
     orders?: boolean;
     analytics?: boolean;
     settings?: boolean;
+    shifts?: boolean;
   };
   onBackToMenu: () => void;
   onSignOut: () => void;
@@ -82,15 +96,33 @@ interface PosCashierPanelProps {
   latestPendingOrder?: CafeOrder | null;
 }
 
+const getOrderMs = (value?: unknown): number => {
+  if (!value) return Date.now();
+  if (typeof value === 'number') return Number.isFinite(value) ? value : Date.now();
+  if (typeof value === 'string') {
+    const parsed = Date.parse(value);
+    return Number.isNaN(parsed) ? Date.now() : parsed;
+  }
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === 'object') {
+    const rec = value as { toMillis?: () => number; seconds?: number };
+    if (typeof rec.toMillis === 'function') return rec.toMillis();
+    if (typeof rec.seconds === 'number') return rec.seconds * 1000;
+  }
+  return Date.now();
+};
+
 export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
   lang,
   currency,
   settings,
   categories,
   items,
+  orders = [],
   onChangeLang,
   onChangeCurrency,
   onCompleteOrder,
+  onUpdateOrderStatus,
   onOpenReceipt,
   onNavigateTab,
   allowedTabs,
@@ -113,6 +145,8 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
   const [lastCompletedOrder, setLastCompletedOrder] = useState<CafeOrder | null>(null);
   const [now, setNow] = useState<Date>(() => new Date());
   const [visaModalOpen, setVisaModalOpen] = useState(false);
+  const [settlingOrder, setSettlingOrder] = useState<CafeOrder | null>(null);
+  const [monitorTab, setMonitorTab] = useState<'active_held' | 'settled_today'>('active_held');
   const [softPosProvider, setSoftPosProvider] = useState(
     settings.nfcSoftPosProvider || 'paymob_tap'
   );
@@ -122,6 +156,32 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
   const [gatewayCheckoutUrl, setGatewayCheckoutUrl] = useState<string | null>(null);
   const [creatingGatewayLink, setCreatingGatewayLink] = useState(false);
   const nfcCapability = useMemo(() => detectNfcCapability(), []);
+
+  const posHeldOrders = useMemo(
+    () => orders.filter((o) => o.status === 'on_hold'),
+    [orders]
+  );
+
+  const posActiveOrders = useMemo(
+    () =>
+      orders.filter(
+        (o) => o.status === 'pending' || o.status === 'preparing' || o.status === 'ready'
+      ),
+    [orders]
+  );
+
+  const posSettledTodayOrders = useMemo(() => {
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    const startMs = startOfToday.getTime();
+    return orders.filter(
+      (o) =>
+        o.status !== 'cancelled' &&
+        o.status !== 'on_hold' &&
+        o.paymentStatus === 'paid' &&
+        getOrderMs(o.createdAt) >= startMs
+    );
+  }, [orders]);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 30000);
@@ -197,7 +257,8 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
     method: PaymentMethod,
     openReceiptAfter = false,
     customRef?: string,
-    customNotes?: string
+    customNotes?: string,
+    holdOrder = false
   ) => {
     if (cart.length === 0 || submitting) return;
     setSubmitting(true);
@@ -215,8 +276,9 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
         discountAmount: safeDiscount,
         taxAmount: taxValue,
         paymentMethod: method,
-        notes: customNotes || 'POS Cashier',
+        notes: customNotes || (holdOrder ? 'POS Hold (Unpaid)' : 'POS Cashier'),
         ...(customRef ? { paymentRef: customRef } : {}),
+        ...(holdOrder ? { hold: true } : {}),
       });
       if (created) {
         setLastCompletedOrder(created);
@@ -226,7 +288,11 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
         setVisaApprovalCode('');
         setNfcStatusMsg(null);
         setGatewayCheckoutUrl(null);
+        setSettlingOrder(null);
         setVisaModalOpen(false);
+        if (holdOrder) {
+          setMonitorTab('active_held');
+        }
         if (openReceiptAfter) {
           onOpenReceipt(created);
         }
@@ -236,9 +302,11 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
     }
   };
 
-  const handleOpenVisaNfcModal = () => {
+  const handleOpenVisaNfcModal = (targetOrder?: CafeOrder) => {
+    setSettlingOrder(targetOrder || null);
     setSelectedPayment('card');
     setSoftPosProvider(settings.nfcSoftPosProvider || 'paymob_tap');
+    setVisaApprovalCode('');
     setNfcStatusMsg(null);
     setGatewayCheckoutUrl(null);
     setVisaModalOpen(true);
@@ -284,16 +352,24 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
   };
 
   const handlePrepareGatewayCheckout = async () => {
-    if (cart.length === 0 || creatingGatewayLink) return;
+    const activeAmount = settlingOrder ? settlingOrder.totalAmount : grandTotal;
+    const activeCurrency = settlingOrder ? settlingOrder.currency : currency;
+    if ((!settlingOrder && cart.length === 0) || creatingGatewayLink) return;
     setCreatingGatewayLink(true);
     try {
       const res = await requestVisaCheckoutSession({
-        orderId: `pos_${Date.now()}`,
-        orderNumber: `POS-${Math.floor(1000 + Math.random() * 9000)}`,
-        amount: grandTotal,
-        currency,
-        customerName: tableNumber.trim() ? `${t.roomLabel} ${tableNumber.trim()}` : 'POS Guest',
-        tableNumber: tableNumber.trim() || 'POS',
+        orderId: settlingOrder ? settlingOrder.id : `pos_${Date.now()}`,
+        orderNumber: settlingOrder
+          ? settlingOrder.orderNumber
+          : `POS-${Math.floor(1000 + Math.random() * 9000)}`,
+        amount: activeAmount,
+        currency: activeCurrency,
+        customerName: settlingOrder
+          ? settlingOrder.customerAlias
+          : tableNumber.trim()
+            ? `${t.roomLabel} ${tableNumber.trim()}`
+            : 'POS Guest',
+        tableNumber: settlingOrder ? settlingOrder.tableNumber : tableNumber.trim() || 'POS',
         preferredProvider: settings.paymentGatewayProvider,
       });
       if (res?.checkoutUrl) {
@@ -433,15 +509,31 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
             })}
           </div>
 
-          {/* Live Incoming Orders Indicator + Date/Time + Quick Settings & Exit */}
-          <div className="flex items-center gap-2">
+          {/* Live Incoming & Held Orders Indicator + Date/Time + Quick Settings & Exit */}
+          <div className="flex flex-wrap items-center gap-2">
+            {allowedTabs?.orders !== false && (
+              <button
+                type="button"
+                onClick={() => onNavigateTab('held')}
+                className={`min-h-[38px] px-3 rounded-xl border text-xs font-extrabold flex items-center gap-1.5 transition-all cursor-pointer ${
+                  posHeldOrders.length > 0
+                    ? 'bg-amber-500 border-amber-200 text-slate-950 shadow-md'
+                    : `${theme.pillIdleBgClass} border-white/30 text-white hover:brightness-110`
+                }`}
+              >
+                <PauseCircle className="w-4 h-4 shrink-0" />
+                <span>
+                  {t.tabHeldOrders} ({posHeldOrders.length})
+                </span>
+              </button>
+            )}
             {allowedTabs?.orders !== false && (
               <button
                 type="button"
                 onClick={() => onNavigateTab('orders')}
                 className={`min-h-[38px] px-3 rounded-xl border text-xs font-extrabold flex items-center gap-1.5 transition-all cursor-pointer ${
                   pendingOrdersCount > 0
-                    ? 'bg-[#D91B23] border-[#FCE588] text-white shadow-lg animate-pulse'
+                    ? 'bg-[#D91B23] border-[#FCE588] text-white shadow-lg'
                     : `${theme.pillIdleBgClass} border-white/30 text-white hover:brightness-110`
                 }`}
                 title={
@@ -815,8 +907,8 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
       </div>
 
       {/* Bottom POS Action Toolbar */}
-      <div className="px-3 sm:px-4 pb-3 sm:pb-4">
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
+      <div className="px-3 sm:px-4 pb-3 sm:pb-4 space-y-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-9 gap-2">
           <button
             type="button"
             onClick={onBackToMenu}
@@ -871,6 +963,16 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
 
           <button
             type="button"
+            disabled={cart.length === 0 || submitting}
+            onClick={() => submitOrder(selectedPayment, false, undefined, 'POS Hold (Unpaid)', true)}
+            className="min-h-[48px] px-3 rounded-xl bg-amber-500 text-slate-950 border border-amber-200 text-xs font-extrabold flex items-center justify-center gap-1.5 hover:bg-amber-400 disabled:opacity-50 cursor-pointer shadow"
+          >
+            <PauseCircle className="w-4 h-4" />
+            <span>{t.holdOrder}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => {
               setSelectedPayment('cash');
               if (cart.length > 0) submitOrder('cash', true);
@@ -888,7 +990,7 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
           <button
             type="button"
             disabled={cart.length === 0 || submitting}
-            onClick={handleOpenVisaNfcModal}
+            onClick={() => handleOpenVisaNfcModal()}
             className="min-h-[48px] px-3 rounded-xl bg-gradient-to-b from-[#1D6CE0] to-[#0F479C] text-white border border-sky-200/50 text-xs font-extrabold flex items-center justify-center gap-1.5 hover:brightness-110 disabled:opacity-50 cursor-pointer shadow"
           >
             <CreditCard className="w-4 h-4" />
@@ -905,15 +1007,309 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
             <span>{t.completeOrder}</span>
           </button>
         </div>
+
+        {/* Live Cashier Orders Monitor (Held + Active Preparation + Settled Today) */}
+        <div className="rounded-2xl bg-white/95 border border-sky-200 shadow-sm overflow-hidden">
+          <div className="px-4 py-2.5 bg-[#F4FAFC] border-b border-sky-100 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setMonitorTab('active_held')}
+                className={`min-h-[38px] px-3.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                  monitorTab === 'active_held'
+                    ? 'bg-[#06283D] text-white'
+                    : 'bg-white border border-sky-200 text-[#06283D] hover:bg-sky-50'
+                }`}
+              >
+                <PauseCircle className="w-4 h-4 text-amber-400" />
+                <span>
+                  {lang === 'ar'
+                    ? `المعلقة (${posHeldOrders.length}) والجارية (${posActiveOrders.length})`
+                    : `Held (${posHeldOrders.length}) & Active (${posActiveOrders.length})`}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setMonitorTab('settled_today')}
+                className={`min-h-[38px] px-3.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                  monitorTab === 'settled_today'
+                    ? 'bg-emerald-700 text-white'
+                    : 'bg-white border border-sky-200 text-[#06283D] hover:bg-sky-50'
+                }`}
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>
+                  {t.settledOrdersToday} ({posSettledTodayOrders.length})
+                </span>
+              </button>
+            </div>
+            {allowedTabs?.orders !== false && (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('held')}
+                  className="min-h-[34px] px-3 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 text-[11px] font-bold hover:bg-amber-100 cursor-pointer"
+                >
+                  {lang === 'ar' ? 'فتح صفحة الأوردرات المعلقة' : 'Open Held Orders Page'}
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="p-3 sm:p-4 max-h-[360px] overflow-y-auto space-y-2.5">
+            {monitorTab === 'active_held' ? (
+              posHeldOrders.length === 0 && posActiveOrders.length === 0 ? (
+                <div className="py-6 text-center text-xs text-slate-500">
+                  {t.heldOrdersEmpty}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                  {posHeldOrders.map((ord) => (
+                    <div
+                      key={ord.id}
+                      className="rounded-xl border-2 border-amber-300 bg-amber-50/75 p-3 space-y-2"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="px-2 py-0.5 rounded-md bg-amber-500 text-slate-950 text-[10px] font-extrabold">
+                              HOLD
+                            </span>
+                            <span className="text-xs font-extrabold text-[#06283D] font-mono-tabular">
+                              #{ord.orderNumber} · {t.roomLabel} {ord.tableNumber}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-600 mt-0.5">
+                            {ord.customerAlias} ·{' '}
+                            {new Date(getOrderMs(ord.createdAt)).toLocaleTimeString(
+                              lang === 'ar' ? 'ar-EG' : 'en-US',
+                              { hour: '2-digit', minute: '2-digit' }
+                            )}
+                          </div>
+                        </div>
+                        <div className="text-end">
+                          <div className="text-sm font-extrabold text-[#0B4F6C] tabular-nums">
+                            {formatMoney(ord.totalAmount, ord.currency, lang)}
+                          </div>
+                          <div className="text-[10px] text-amber-800 font-bold">
+                            {t.statusOnHold}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="text-[11px] text-slate-700 bg-white/80 rounded-lg px-2.5 py-1.5 border border-amber-200/70 truncate">
+                        {ord.items.map((it) => `${it.qty}× ${it.name}`).join(' · ')}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {onUpdateOrderStatus && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onUpdateOrderStatus(ord, 'served', 'paid', {
+                                  paymentMethod: 'cash',
+                                  paymentRef: `CASH-${ord.orderNumber}`,
+                                })
+                              }
+                              className="min-h-[34px] px-2.5 rounded-lg bg-emerald-600 text-white text-[11px] font-bold flex items-center gap-1 hover:bg-emerald-700 cursor-pointer"
+                            >
+                              <Wallet className="w-3.5 h-3.5" />
+                              <span>{t.settleOrderCash}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenVisaNfcModal(ord)}
+                              className="min-h-[34px] px-2.5 rounded-lg bg-[#0F479C] text-white text-[11px] font-bold flex items-center gap-1 hover:brightness-110 cursor-pointer"
+                            >
+                              <CreditCard className="w-3.5 h-3.5" />
+                              <span>{t.settleOrderCard}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onUpdateOrderStatus(ord, 'preparing')}
+                              className="min-h-[34px] px-2.5 rounded-lg border border-sky-200 bg-white text-[#0B4F6C] text-[11px] font-semibold flex items-center gap-1 hover:bg-sky-50 cursor-pointer"
+                            >
+                              <PlayCircle className="w-3.5 h-3.5" />
+                              <span>{t.resumeOrder}</span>
+                            </button>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onOpenReceipt(ord)}
+                          className="min-h-[34px] px-2.5 rounded-lg border border-sky-200 bg-white text-[#0B4F6C] text-[11px] font-semibold flex items-center gap-1 hover:bg-sky-50 cursor-pointer"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          <span>{t.printBill}</span>
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+
+                  {posActiveOrders.map((ord) => (
+                    <div
+                      key={ord.id}
+                      className="rounded-xl border border-sky-200 bg-[#F4FAFC] p-3 space-y-2"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold ${
+                                ord.status === 'pending'
+                                  ? 'bg-rose-600 text-white'
+                                  : ord.status === 'preparing'
+                                    ? 'bg-sky-600 text-white'
+                                    : 'bg-emerald-600 text-white'
+                              }`}
+                            >
+                              {ord.status === 'pending'
+                                ? t.statusPending
+                                : ord.status === 'preparing'
+                                  ? t.statusPreparing
+                                  : t.statusReady}
+                            </span>
+                            <span className="text-xs font-extrabold text-[#06283D] font-mono-tabular">
+                              #{ord.orderNumber} · {t.roomLabel} {ord.tableNumber}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-600 mt-0.5">
+                            {ord.customerAlias} ·{' '}
+                            {new Date(getOrderMs(ord.createdAt)).toLocaleTimeString(
+                              lang === 'ar' ? 'ar-EG' : 'en-US',
+                              { hour: '2-digit', minute: '2-digit' }
+                            )}
+                          </div>
+                        </div>
+                        <div className="text-end">
+                          <div className="text-sm font-extrabold text-[#0B4F6C] tabular-nums">
+                            {formatMoney(ord.totalAmount, ord.currency, lang)}
+                          </div>
+                          <div className="text-[10px] text-slate-500">
+                            {ord.paymentMethod.toUpperCase()} ({ord.paymentStatus})
+                          </div>
+                        </div>
+                      </div>
+                      <div className="text-[11px] text-slate-700 bg-white rounded-lg px-2.5 py-1.5 border border-sky-100 truncate">
+                        {ord.items.map((it) => `${it.qty}× ${it.name}`).join(' · ')}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {onUpdateOrderStatus && ord.status === 'pending' && (
+                          <button
+                            type="button"
+                            onClick={() => onUpdateOrderStatus(ord, 'preparing')}
+                            className="min-h-[34px] px-2.5 rounded-lg bg-[#0284C7] text-white text-[11px] font-bold cursor-pointer"
+                          >
+                            {t.markPreparing}
+                          </button>
+                        )}
+                        {onUpdateOrderStatus && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdateOrderStatus(
+                                ord,
+                                'on_hold',
+                                ord.paymentMethod === 'card' ? 'pending_gateway' : 'pending_cash'
+                              )
+                            }
+                            className="min-h-[34px] px-2.5 rounded-lg bg-amber-500 text-slate-950 text-[11px] font-extrabold flex items-center gap-1 hover:bg-amber-400 cursor-pointer"
+                          >
+                            <PauseCircle className="w-3.5 h-3.5" />
+                            <span>{t.holdOrder}</span>
+                          </button>
+                        )}
+                        {onUpdateOrderStatus && (
+                          <button
+                            type="button"
+                            onClick={() => onUpdateOrderStatus(ord, 'served', 'paid')}
+                            className="min-h-[34px] px-2.5 rounded-lg bg-emerald-600 text-white text-[11px] font-bold flex items-center gap-1 hover:bg-emerald-700 cursor-pointer"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            <span>{t.markPaid}</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onOpenReceipt(ord)}
+                          className="min-h-[34px] px-2.5 rounded-lg border border-sky-200 bg-white text-[#0B4F6C] text-[11px] font-semibold flex items-center gap-1 hover:bg-sky-50 cursor-pointer"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          <span>{t.printBill}</span>
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )
+            ) : posSettledTodayOrders.length === 0 ? (
+              <div className="py-6 text-center text-xs text-slate-500">
+                {lang === 'ar'
+                  ? 'لا توجد أوردرات مسددة اليوم بعد.'
+                  : 'No settled orders recorded today yet.'}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {posSettledTodayOrders.map((ord) => (
+                  <div
+                    key={ord.id}
+                    className="rounded-xl border border-emerald-200 bg-emerald-50/55 p-3 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#06283D] font-mono-tabular">
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px]">
+                          PAID
+                        </span>
+                        <span className="truncate">
+                          #{ord.orderNumber} · {ord.tableNumber}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-600 truncate mt-0.5">
+                        {ord.items.map((it) => `${it.qty}× ${it.name}`).join(', ')}
+                      </div>
+                      <div className="text-[10px] text-slate-500 flex items-center gap-1 mt-0.5 font-mono-tabular">
+                        <Clock className="w-3 h-3" />
+                        <span>
+                          {new Date(getOrderMs(ord.createdAt)).toLocaleTimeString(
+                            lang === 'ar' ? 'ar-EG' : 'en-US',
+                            { hour: '2-digit', minute: '2-digit' }
+                          )}
+                        </span>
+                        <span>· {ord.paymentMethod.toUpperCase()}</span>
+                      </div>
+                    </div>
+                    <div className="text-end shrink-0 space-y-1">
+                      <div className="text-sm font-extrabold text-emerald-800 tabular-nums">
+                        {formatMoney(ord.totalAmount, ord.currency, lang)}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onOpenReceipt(ord)}
+                        className="min-h-[30px] px-2.5 rounded-lg border border-emerald-300 bg-white text-emerald-900 text-[10px] font-bold inline-flex items-center gap-1 hover:bg-emerald-50 cursor-pointer"
+                      >
+                        <Printer className="w-3 h-3" />
+                        <span>{t.printBill}</span>
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
       </div>
 
       {/* Visa Gateway & Mobile NFC SoftPOS (Tap on Phone) Charge Modal */}
       {visaModalOpen && (() => {
+        const modalAmount = settlingOrder ? settlingOrder.totalAmount : grandTotal;
+        const modalCurrency = settlingOrder ? settlingOrder.currency : currency;
+        const modalOrderNumber = settlingOrder
+          ? settlingOrder.orderNumber
+          : `POS-${tableNumber || '01'}`;
         const handoff = buildSoftPosHandoff({
           provider: softPosProvider,
-          amount: grandTotal,
-          currency,
-          orderNumber: `POS-${tableNumber || '01'}`,
+          amount: modalAmount,
+          currency: modalCurrency,
+          orderNumber: modalOrderNumber,
         });
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 backdrop-blur-sm p-4 overflow-y-auto">
@@ -945,10 +1341,14 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
                 <div className="rounded-2xl bg-[#F4FAFC] border border-sky-200 p-4 flex items-center justify-between gap-3">
                   <div>
                     <div className="text-xs text-slate-500">
-                      {lang === 'ar' ? 'المبلغ المطلوب سحبه من الفيزا' : 'Visa Charge Amount'}
+                      {settlingOrder
+                        ? `${lang === 'ar' ? 'تحصيل أوردر معلق' : 'Settle Held Order'} #${settlingOrder.orderNumber}`
+                        : lang === 'ar'
+                          ? 'المبلغ المطلوب سحبه من الفيزا'
+                          : 'Visa Charge Amount'}
                     </div>
                     <div className="text-2xl font-extrabold text-[#05384C] tabular-nums mt-0.5">
-                      {formatMoney(grandTotal, currency, lang)}
+                      {formatMoney(modalAmount, modalCurrency, lang)}
                     </div>
                   </div>
                   <div className="text-end">
@@ -1091,12 +1491,36 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
                   <button
                     type="button"
                     disabled={submitting}
-                    onClick={() => {
+                    onClick={async () => {
                       const cleanCode = visaApprovalCode.trim().replace(/[^\w-]/g, '').slice(0, 24);
                       const customRef = cleanCode
                         ? `VISA-NFC-${cleanCode}`
                         : `VISA-NFC-${Math.floor(100000 + Math.random() * 900000)}`;
                       const customNotes = `POS Visa (${softPosProvider})${cleanCode ? ` · Auth ${cleanCode}` : ''}`;
+                      if (settlingOrder && onUpdateOrderStatus) {
+                        setSubmitting(true);
+                        try {
+                          await onUpdateOrderStatus(settlingOrder, 'served', 'paid', {
+                            paymentMethod: 'card',
+                            paymentRef: customRef,
+                            notes: settlingOrder.notes
+                              ? `${settlingOrder.notes} | ${customNotes}`
+                              : customNotes,
+                          });
+                          onOpenReceipt({
+                            ...settlingOrder,
+                            status: 'served',
+                            paymentStatus: 'paid',
+                            paymentMethod: 'card',
+                            paymentRef: customRef,
+                          });
+                          setSettlingOrder(null);
+                          setVisaModalOpen(false);
+                        } finally {
+                          setSubmitting(false);
+                        }
+                        return;
+                      }
                       submitOrder('card', true, customRef, customNotes);
                     }}
                     className="flex-1 min-h-[46px] px-4 rounded-xl bg-gradient-to-b from-[#1D6CE0] to-[#0F479C] text-white text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 hover:brightness-110 disabled:opacity-50 cursor-pointer shadow-md"

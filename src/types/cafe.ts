@@ -15,7 +15,7 @@ export type AppThemeId =
   | 'sky_azure'
   | 'crimson_ruby';
 
-export type OrderStatus = 'pending' | 'preparing' | 'ready' | 'served' | 'cancelled';
+export type OrderStatus = 'pending' | 'preparing' | 'ready' | 'on_hold' | 'served' | 'cancelled';
 
 export type PaymentMethod = 'card' | 'apple_pay' | 'instapay' | 'cash';
 
