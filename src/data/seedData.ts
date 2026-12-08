@@ -71,6 +71,8 @@ export const DEFAULT_SETTINGS: CafeSettings = {
   receiptFooter: 'FRESHLY · Premier Beveridge Co — Good Drinks... Good Mood',
   soundAlertsEnabled: true,
   orderAlertTone: 'maritime_bell',
+  orderAlertToneDataUrl: '',
+  orderAlertToneName: '',
   logoUrl: '',
   promoAdEnabled: DEFAULT_PROMO_AD.enabled,
   promoAdAutoDate: DEFAULT_PROMO_AD.autoDate,

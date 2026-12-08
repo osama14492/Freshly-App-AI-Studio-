@@ -30,7 +30,8 @@ export type OrderAlertTone =
   | 'classic_ding'
   | 'chime_triple'
   | 'urgent_alarm'
-  | 'soft_chime';
+  | 'soft_chime'
+  | 'custom';
 
 export type PromoAdSoundPreset =
   | 'freshly_groove'
@@ -55,6 +56,8 @@ export interface CafeSettings {
   receiptFooter: string;
   soundAlertsEnabled: boolean;
   orderAlertTone?: OrderAlertTone;
+  orderAlertToneDataUrl?: string;
+  orderAlertToneName?: string;
   logoUrl?: string;
   todaysOffersTitle?: string;
   todaysOffersSubtitle?: string;

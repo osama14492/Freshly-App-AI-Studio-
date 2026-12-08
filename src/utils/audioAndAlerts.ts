@@ -82,8 +82,12 @@ export const ORDER_ALERT_TONES: OrderAlertToneMeta[] = [
   },
 ];
 
-const VALID_TONES = new Set<OrderAlertTone>(ORDER_ALERT_TONES.map((t) => t.id));
+const VALID_TONES = new Set<OrderAlertTone>([
+  ...ORDER_ALERT_TONES.map((t) => t.id),
+  'custom',
+]);
 const TONE_STORAGE_KEY = 'freshly_order_alert_tone';
+const TONE_URL_STORAGE_KEY = 'freshly_order_alert_tone_url';
 
 let activeOrderTone: OrderAlertTone = (() => {
   try {
@@ -97,23 +101,80 @@ let activeOrderTone: OrderAlertTone = (() => {
   return 'maritime_bell';
 })();
 
+let activeOrderToneCustomUrl: string = (() => {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      return window.localStorage.getItem(TONE_URL_STORAGE_KEY) || '';
+    }
+  } catch {
+    // Ignore storage denial
+  }
+  return '';
+})();
+
+let orderAlertAudioEl: HTMLAudioElement | null = null;
+let orderAlertBufferSource: AudioBufferSourceNode | null = null;
+
+export function stopOrderAlertAudio(): void {
+  if (orderAlertBufferSource) {
+    try {
+      orderAlertBufferSource.stop();
+      orderAlertBufferSource.disconnect();
+    } catch {
+      // Ignore already stopped source
+    }
+    orderAlertBufferSource = null;
+  }
+  if (orderAlertAudioEl) {
+    try {
+      orderAlertAudioEl.pause();
+      orderAlertAudioEl.currentTime = 0;
+      orderAlertAudioEl.removeAttribute('src');
+      orderAlertAudioEl.load();
+    } catch {
+      // Ignore cleanup issues
+    }
+    orderAlertAudioEl = null;
+  }
+}
+
 export function getActiveOrderAlertTone(): OrderAlertTone {
   return activeOrderTone;
 }
 
-export function setActiveOrderAlertTone(tone?: OrderAlertTone): void {
+export function setActiveOrderAlertTone(
+  tone?: OrderAlertTone,
+  customUrl?: string
+): void {
   const next: OrderAlertTone = tone && VALID_TONES.has(tone) ? tone : 'maritime_bell';
   activeOrderTone = next;
+  if (typeof customUrl === 'string') {
+    activeOrderToneCustomUrl = customUrl;
+  }
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
       window.localStorage.setItem(TONE_STORAGE_KEY, next);
+      if (typeof customUrl === 'string') {
+        if (customUrl) {
+          window.localStorage.setItem(TONE_URL_STORAGE_KEY, customUrl);
+        } else {
+          window.localStorage.removeItem(TONE_URL_STORAGE_KEY);
+        }
+      }
     }
   } catch {
     // Ignore storage denial
   }
 }
 
-export function getToneDisplayName(tone: OrderAlertTone, lang: Language): string {
+export function getToneDisplayName(
+  tone: OrderAlertTone,
+  lang: Language,
+  customName?: string
+): string {
+  if (tone === 'custom') {
+    return customName || (lang === 'ar' ? 'نغمة الهاتف المخصصة' : 'Custom Phone Ringtone');
+  }
   const found = ORDER_ALERT_TONES.find((t) => t.id === tone) || ORDER_ALERT_TONES[0];
   return lang === 'ar' ? found.labelAr : found.labelEn;
 }
@@ -160,16 +221,88 @@ function playSynthSequence(meta: OrderAlertToneMeta, notesOverride?: number[]): 
   });
 }
 
-export function previewOrderAlertTone(tone: OrderAlertTone): void {
+function decodeDataUrlToArrayBuffer(dataUrl: string): ArrayBuffer | null {
+  try {
+    const commaIdx = dataUrl.indexOf(',');
+    if (commaIdx === -1) return null;
+    const b64 = dataUrl.slice(commaIdx + 1);
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    return bytes.buffer;
+  } catch {
+    return null;
+  }
+}
+
+async function playCustomOrderToneUrl(url: string): Promise<void> {
+  stopOrderAlertAudio();
+  const trimmed = url.trim();
+  if (!trimmed) return;
+  try {
+    const audio = new Audio(trimmed);
+    audio.volume = 0.85;
+    orderAlertAudioEl = audio;
+    await audio.play();
+    return;
+  } catch (err) {
+    const isAutoplayBlock =
+      err instanceof DOMException &&
+      (err.name === 'NotAllowedError' || err.name === 'AbortError');
+    if (isAutoplayBlock) return;
+  }
+
+  // Fallback decode via Web Audio for data URLs if HTMLAudioElement fails
+  if (trimmed.startsWith('data:')) {
+    const ctx = getAudioContext();
+    const buf = decodeDataUrlToArrayBuffer(trimmed);
+    if (ctx && buf) {
+      try {
+        const decoded = await ctx.decodeAudioData(buf.slice(0));
+        const src = ctx.createBufferSource();
+        src.buffer = decoded;
+        src.connect(ctx.destination);
+        orderAlertBufferSource = src;
+        src.start(0);
+      } catch {
+        // Ignore invalid audio buffer
+      }
+    }
+  }
+}
+
+export function previewOrderAlertTone(
+  tone: OrderAlertTone,
+  customUrlOverride?: string
+): void {
+  stopOrderAlertAudio();
+  if (tone === 'custom') {
+    const url = customUrlOverride?.trim() || activeOrderToneCustomUrl;
+    if (url) {
+      void playCustomOrderToneUrl(url);
+      return;
+    }
+  }
   const meta = ORDER_ALERT_TONES.find((t) => t.id === tone) || ORDER_ALERT_TONES[0];
   playSynthSequence(meta);
 }
 
 export function playOrderAlertChime(
   type: 'new_order' | 'deal' | 'ready' = 'new_order',
-  toneOverride?: OrderAlertTone
+  toneOverride?: OrderAlertTone,
+  customUrlOverride?: string
 ): void {
-  const resolvedTone = toneOverride && VALID_TONES.has(toneOverride) ? toneOverride : activeOrderTone;
+  const resolvedTone =
+    toneOverride && VALID_TONES.has(toneOverride) ? toneOverride : activeOrderTone;
+  if (resolvedTone === 'custom') {
+    const url = customUrlOverride?.trim() || activeOrderToneCustomUrl;
+    if (url) {
+      void playCustomOrderToneUrl(url);
+      return;
+    }
+  }
   const meta = ORDER_ALERT_TONES.find((t) => t.id === resolvedTone) || ORDER_ALERT_TONES[0];
   if (type === 'new_order') {
     playSynthSequence(meta);
@@ -346,6 +479,7 @@ export const PROMO_AD_SOUNDS: PromoAdSoundMeta[] = [
 let promoSessionId = 0;
 let promoLoopTimer: number | null = null;
 let promoAudioElement: HTMLAudioElement | null = null;
+let promoBufferSource: AudioBufferSourceNode | null = null;
 const promoActiveOscs = new Set<OscillatorNode>();
 const promoActiveGains = new Set<GainNode>();
 
@@ -355,6 +489,16 @@ export function stopPromoAdAudio(): void {
   if (promoLoopTimer !== null && typeof window !== 'undefined') {
     window.clearInterval(promoLoopTimer);
     promoLoopTimer = null;
+  }
+
+  if (promoBufferSource) {
+    try {
+      promoBufferSource.stop();
+      promoBufferSource.disconnect();
+    } catch {
+      // Ignore already stopped nodes
+    }
+    promoBufferSource = null;
   }
 
   promoActiveGains.forEach((gain) => {
@@ -438,10 +582,11 @@ export async function startPromoAdAudio(options: {
   const { preset = 'freshly_groove', customUrl, loop = true } = options;
 
   if (preset === 'custom' && customUrl && customUrl.trim()) {
+    const cleanUrl = customUrl.trim();
     try {
-      const audio = new Audio(customUrl.trim());
+      const audio = new Audio(cleanUrl);
       audio.loop = loop;
-      audio.volume = 0.65;
+      audio.volume = 0.7;
       promoAudioElement = audio;
       await audio.play();
       if (sessionGuard !== promoSessionId) {
@@ -465,7 +610,52 @@ export async function startPromoAdAudio(options: {
       if (isAutoplayBlock) {
         return { started: false, blocked: true };
       }
-      // If custom URL failed unexpectedly, fall through to default chime
+      // Fallback: decode data URL via Web Audio API so selected phone tone STILL plays instead of default
+      if (cleanUrl.startsWith('data:')) {
+        const ctx = getAudioContext();
+        const rawBuf = decodeDataUrlToArrayBuffer(cleanUrl);
+        if (ctx && rawBuf) {
+          if (ctx.state === 'suspended') {
+            try {
+              await Promise.race([
+                ctx.resume(),
+                new Promise((resolve) => setTimeout(resolve, 180)),
+              ]);
+            } catch {
+              // Ignore
+            }
+          }
+          if (sessionGuard !== promoSessionId) {
+            return { started: false, blocked: false };
+          }
+          if (ctx.state !== 'running') {
+            return { started: false, blocked: true };
+          }
+          try {
+            const decoded = await ctx.decodeAudioData(rawBuf.slice(0));
+            if (sessionGuard !== promoSessionId) {
+              return { started: false, blocked: false };
+            }
+            const src = ctx.createBufferSource();
+            const gain = ctx.createGain();
+            gain.gain.value = 0.72;
+            src.buffer = decoded;
+            src.loop = loop;
+            src.connect(gain);
+            gain.connect(ctx.destination);
+            promoBufferSource = src;
+            src.onended = () => {
+              if (promoBufferSource === src) promoBufferSource = null;
+            };
+            src.start(0);
+            return { started: true, blocked: false };
+          } catch {
+            // Do NOT fall back silently to default melody when user chose a custom tone
+            return { started: false, blocked: false };
+          }
+        }
+      }
+      return { started: false, blocked: false };
     }
   }
 
@@ -548,21 +738,60 @@ function encodeMono8BitWavBase64(samples: Float32Array, sampleRate: number): str
   return `data:audio/wav;base64,${btoa(binary)}`;
 }
 
-export async function processPhoneAudioFileToDataUrl(file: File): Promise<string> {
-  // Fast path if file is already compact enough for Firestore storage
-  if (file.size <= 168000) {
+function verifyAudioElementLoads(dataUrl: string): Promise<boolean> {
+  if (typeof Audio === 'undefined') return Promise.resolve(false);
+  return new Promise<boolean>((resolve) => {
+    const audio = new Audio();
+    let settled = false;
+    const done = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      audio.onloadedmetadata = null;
+      audio.oncanplay = null;
+      audio.onerror = null;
+      try {
+        audio.removeAttribute('src');
+        audio.load();
+      } catch {
+        // Ignore cleanup
+      }
+      resolve(ok);
+    };
+    const timer = window.setTimeout(() => done(false), 1100);
+    audio.onloadedmetadata = () => done(!Number.isNaN(audio.duration) && audio.duration > 0.05);
+    audio.oncanplay = () => done(true);
+    audio.onerror = () => done(false);
+    audio.src = dataUrl;
+    audio.load();
+  });
+}
+
+export async function processPhoneAudioFileToDataUrl(
+  file: File,
+  options?: { maxBytes?: number; maxSec?: number }
+): Promise<string> {
+  const maxBytes = options?.maxBytes ?? 225000;
+  const maxSec = options?.maxSec ?? 14;
+
+  // Fast path only if compact AND in a universally supported MIME verified to load on this browser
+  if (file.size <= Math.floor(maxBytes * 0.72)) {
     const rawDataUrl = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(String(reader.result || ''));
       reader.onerror = () => reject(new Error('Failed to read audio file'));
       reader.readAsDataURL(file);
     });
-    if (rawDataUrl.length <= 232000 && rawDataUrl.startsWith('data:audio/')) {
+    if (
+      rawDataUrl.length <= maxBytes &&
+      /^data:audio\/(mpeg|mp3|wav|x-wav|wave|ogg);base64,/i.test(rawDataUrl) &&
+      (await verifyAudioElementLoads(rawDataUrl))
+    ) {
       return rawDataUrl;
     }
   }
 
-  // Decode larger phone audio files (MP3 / M4A / AAC / WAV / OGG) and optimize to compact WAV clip
+  // Decode phone audio files (MP3 / M4A / AAC / WAV / OGG / OPUS) and optimize to universal mono PCM WAV
   const arrayBuffer = await file.arrayBuffer();
   const Ctx =
     window.AudioContext ||
@@ -574,9 +803,10 @@ export async function processPhoneAudioFileToDataUrl(file: File): Promise<string
   try {
     const decoded = await decodeCtx.decodeAudioData(arrayBuffer.slice(0));
     const attempts = [
-      { targetRate: 11025, maxSec: 13.5 },
-      { targetRate: 9000, maxSec: 12 },
-      { targetRate: 8000, maxSec: 10 },
+      { targetRate: 11025, maxSec: Math.min(maxSec, 13.5) },
+      { targetRate: 9000, maxSec: Math.min(maxSec, 11) },
+      { targetRate: 8000, maxSec: Math.min(maxSec, 8.5) },
+      { targetRate: 8000, maxSec: Math.min(maxSec, 5.5) },
     ];
 
     for (const attempt of attempts) {
@@ -605,9 +835,9 @@ export async function processPhoneAudioFileToDataUrl(file: File): Promise<string
         }
       }
 
-      // Smooth fade-in and fade-out for clean looping
-      const fadeInSamples = Math.min(monoSamples.length, Math.floor(attempt.targetRate * 0.12));
-      const fadeOutSamples = Math.min(monoSamples.length, Math.floor(attempt.targetRate * 0.35));
+      // Smooth fade-in and fade-out for clean playback & looping
+      const fadeInSamples = Math.min(monoSamples.length, Math.floor(attempt.targetRate * 0.1));
+      const fadeOutSamples = Math.min(monoSamples.length, Math.floor(attempt.targetRate * 0.3));
       for (let i = 0; i < fadeInSamples; i++) {
         monoSamples[i] *= i / Math.max(1, fadeInSamples);
       }
@@ -617,7 +847,7 @@ export async function processPhoneAudioFileToDataUrl(file: File): Promise<string
       }
 
       const dataUrl = encodeMono8BitWavBase64(monoSamples, attempt.targetRate);
-      if (dataUrl.length <= 232000) {
+      if (dataUrl.length <= maxBytes) {
         return dataUrl;
       }
     }

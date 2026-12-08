@@ -788,7 +788,7 @@ export default function App() {
             next.status === 'ready'
           ) {
             if (settings.soundAlertsEnabled) {
-              playOrderAlertChime('ready', settings.orderAlertTone);
+              playOrderAlertChime('ready', settings.orderAlertTone, settings.orderAlertToneDataUrl);
             }
             showBackgroundNotification(
               settings.cafeName,
@@ -807,7 +807,7 @@ export default function App() {
       }
     );
     return () => unsubOrder();
-  }, [activeOrderId, networkMode, settings.cafeName, settings.soundAlertsEnabled, settings.orderAlertTone, t.statusReady, t.roomLabel]);
+  }, [activeOrderId, networkMode, settings.cafeName, settings.soundAlertsEnabled, settings.orderAlertTone, settings.orderAlertToneDataUrl, t.statusReady, t.roomLabel]);
 
   // Staff Role-Scoped Real-Time Cloud Listeners (only when live Firebase staff auth is active & not in LAN-only mode)
   useEffect(() => {
@@ -830,7 +830,7 @@ export default function App() {
               seenOrderIdsRef.current.add(o.id);
               if (o.status === 'pending') {
                 if (liveSettings.soundAlertsEnabled) {
-                  playOrderAlertChime('new_order', liveSettings.orderAlertTone);
+                  playOrderAlertChime('new_order', liveSettings.orderAlertTone, liveSettings.orderAlertToneDataUrl);
                 }
                 showBackgroundNotification(
                   `${liveSettings.cafeName} · New Order #${o.orderNumber}`,
@@ -1057,7 +1057,7 @@ export default function App() {
           if (activeOrderId === o.id) setActiveOrder(o);
           if (isNewUnseen && o.status === 'pending' && isStaff) {
             if (liveSettings.soundAlertsEnabled) {
-              playOrderAlertChime('new_order', liveSettings.orderAlertTone);
+              playOrderAlertChime('new_order', liveSettings.orderAlertTone, liveSettings.orderAlertToneDataUrl);
             }
             showBackgroundNotification(
               `${liveSettings.cafeName} · ${o.orderNumber}`,
@@ -1079,7 +1079,7 @@ export default function App() {
             setActiveOrder((prev) => {
               if (prev && prev.status !== 'ready' && o.status === 'ready') {
                 if (liveSettings.soundAlertsEnabled) {
-                  playOrderAlertChime('ready', liveSettings.orderAlertTone);
+                  playOrderAlertChime('ready', liveSettings.orderAlertTone, liveSettings.orderAlertToneDataUrl);
                 }
                 showToast(`${o.orderNumber}: ${liveT.statusReady}`);
               }
@@ -1552,7 +1552,7 @@ export default function App() {
   }, [isCloudStaff, activeLanBase, lanConnected, networkMode, settings, categories, items, deals, inventory, orders.length, expenses.length, custodyRecords.length]);
 
   const handleEnableAlerts = async () => {
-    playOrderAlertChime('new_order', settings.orderAlertTone);
+    playOrderAlertChime('new_order', settings.orderAlertTone, settings.orderAlertToneDataUrl);
     const perm = await requestBackgroundNotificationPermission();
     const granted = perm === 'granted';
     setAlertsEnabled(granted);
@@ -1772,7 +1772,9 @@ export default function App() {
     if (isPureDemo || queuedLocally || sentOverLan) {
       setOrders((prev) => [localOrder, ...prev.filter((o) => o.id !== localOrder.id)]);
     }
-    if (settings.soundAlertsEnabled) playOrderAlertChime('new_order', settings.orderAlertTone);
+    if (settings.soundAlertsEnabled) {
+      playOrderAlertChime('new_order', settings.orderAlertTone, settings.orderAlertToneDataUrl);
+    }
     const statusText = sentOverLan && queuedLocally
       ? t.networkStatusLan
       : queuedLocally
@@ -3601,6 +3603,8 @@ export default function App() {
             receiptFooter: (s.receiptFooter || '').slice(0, 200),
             soundAlertsEnabled: Boolean(s.soundAlertsEnabled),
             orderAlertTone: s.orderAlertTone || 'maritime_bell',
+            orderAlertToneDataUrl: typeof s.orderAlertToneDataUrl === 'string' ? s.orderAlertToneDataUrl.slice(0, 155000) : '',
+            orderAlertToneName: typeof s.orderAlertToneName === 'string' ? s.orderAlertToneName.slice(0, 80) : '',
             logoUrl: typeof s.logoUrl === 'string' ? s.logoUrl.slice(0, 350000) : '',
             todaysOffersTitle: typeof s.todaysOffersTitle === 'string' ? s.todaysOffersTitle.slice(0, 100) : '',
             todaysOffersSubtitle: typeof s.todaysOffersSubtitle === 'string' ? s.todaysOffersSubtitle.slice(0, 160) : '',
@@ -3749,9 +3753,14 @@ export default function App() {
   };
 
   const handleSaveSettings = async (next: CafeSettings) => {
-    setActiveOrderAlertTone(next.orderAlertTone || 'maritime_bell');
+    const resolvedAlertTone = next.orderAlertTone || 'maritime_bell';
+    const resolvedAlertUrl =
+      typeof next.orderAlertToneDataUrl === 'string'
+        ? next.orderAlertToneDataUrl.slice(0, 155000)
+        : '';
+    setActiveOrderAlertTone(resolvedAlertTone, resolvedAlertUrl);
     if (isNativeApp) {
-      ensureNativeNotificationChannel(next.orderAlertTone || 'maritime_bell').catch(() => {});
+      ensureNativeNotificationChannel(resolvedAlertTone).catch(() => {});
     }
     const cleanSettings: CafeSettings = {
       cafeName: (next.cafeName || DEFAULT_SETTINGS.cafeName).slice(0, 80),
@@ -3767,7 +3776,10 @@ export default function App() {
       thermalWidth: next.thermalWidth || '80mm',
       receiptFooter: (next.receiptFooter || '').slice(0, 200),
       soundAlertsEnabled: Boolean(next.soundAlertsEnabled),
-      orderAlertTone: next.orderAlertTone || 'maritime_bell',
+      orderAlertTone: resolvedAlertTone,
+      orderAlertToneDataUrl: resolvedAlertUrl,
+      orderAlertToneName:
+        typeof next.orderAlertToneName === 'string' ? next.orderAlertToneName.slice(0, 80) : '',
       logoUrl: typeof next.logoUrl === 'string' ? next.logoUrl.slice(0, 350000) : '',
       todaysOffersTitle: typeof next.todaysOffersTitle === 'string' ? next.todaysOffersTitle.slice(0, 100) : '',
       todaysOffersSubtitle: typeof next.todaysOffersSubtitle === 'string' ? next.todaysOffersSubtitle.slice(0, 160) : '',
@@ -3808,8 +3820,10 @@ export default function App() {
       promoAdAudioName: typeof next.promoAdAudioName === 'string' ? next.promoAdAudioName.slice(0, 80) : '',
     };
 
+    // Apply locally immediately so Customer Menu, POS, and Sound controls reflect selection without waiting on network
+    setSettings(cleanSettings);
+
     if (isPureDemo) {
-      setSettings(cleanSettings);
       await recordAuditLog(
         'SETTINGS_FX_UPDATE',
         'cafe_settings',
@@ -3825,7 +3839,6 @@ export default function App() {
     }
 
     if (!isCloudStaff || !canUseCloud) {
-      setSettings(cleanSettings);
       const nextQ = enqueueOfflineAction({
         id: 'storefront',
         type: 'settings',
@@ -3843,7 +3856,7 @@ export default function App() {
           ...cleanSettings,
           updatedAt: serverTimestamp(),
         }),
-        3500
+        12000
       );
       await recordAuditLog(
         'SETTINGS_FX_UPDATE',
@@ -3854,7 +3867,6 @@ export default function App() {
       showToast(t.saveChanges);
     } catch (err) {
       if (isNetworkFailure(err)) {
-        setSettings(cleanSettings);
         const nextQ = enqueueOfflineAction({
           id: 'storefront',
           type: 'settings',
@@ -4236,14 +4248,14 @@ export default function App() {
     }
   }, [isNativeApp, activeTheme.primaryHex]);
 
-  // Keep active alert tone + native Android notification channels + Foreground Monitor synced
+  // Keep active alert tone + custom ringtone URL + native Android notification channels synced
   useEffect(() => {
     const tone = settings.orderAlertTone || 'maritime_bell';
-    setActiveOrderAlertTone(tone);
+    setActiveOrderAlertTone(tone, settings.orderAlertToneDataUrl || '');
     if (isNativeApp) {
       ensureNativeNotificationChannel(tone).catch(() => {});
     }
-  }, [isNativeApp, settings.orderAlertTone]);
+  }, [isNativeApp, settings.orderAlertTone, settings.orderAlertToneDataUrl]);
 
   useEffect(() => {
     if (!isNativeApp) return undefined;

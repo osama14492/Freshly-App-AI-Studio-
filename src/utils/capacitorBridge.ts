@@ -258,26 +258,32 @@ const TONE_CHANNEL_LABELS: Record<OrderAlertTone, string> = {
   chime_triple: 'Triple Chime',
   urgent_alarm: 'Kitchen Urgent Ring',
   soft_chime: 'Calm Wave Chime',
+  custom: 'Custom Phone Ringtone',
 };
 
+function resolveNativeChannelTone(tone: OrderAlertTone = 'maritime_bell'): Exclude<OrderAlertTone, 'custom'> {
+  return tone === 'custom' ? 'maritime_bell' : tone;
+}
+
 export function getNativeChannelIdForTone(tone: OrderAlertTone = 'maritime_bell'): string {
-  return `freshly_orders_${tone}`;
+  return `freshly_orders_${resolveNativeChannelTone(tone)}`;
 }
 
 export async function ensureNativeNotificationChannel(
   tone: OrderAlertTone = 'maritime_bell'
 ): Promise<string> {
-  const channelId = getNativeChannelIdForTone(tone);
+  const safeTone = resolveNativeChannelTone(tone);
+  const channelId = getNativeChannelIdForTone(safeTone);
   if (createdToneChannels.has(channelId)) return channelId;
   try {
     const ln = getCap()?.Plugins?.LocalNotifications;
     if (!ln?.createChannel) return channelId;
     await ln.createChannel({
       id: channelId,
-      name: `FRESHLY Orders · ${TONE_CHANNEL_LABELS[tone]}`,
+      name: `FRESHLY Orders · ${TONE_CHANNEL_LABELS[safeTone]}`,
       description: 'Live incoming café orders and ready alerts',
       importance: 5,
-      sound: `${tone}.wav`,
+      sound: `${safeTone}.wav`,
       vibration: true,
       lights: true,
       lightColor: '#0284C7',
