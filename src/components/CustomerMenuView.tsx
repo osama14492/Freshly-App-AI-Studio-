@@ -23,6 +23,8 @@ import {
   Sparkles,
   Star,
   Tag,
+  Volume2,
+  VolumeX,
   Wallet,
   Waves,
   X,
@@ -61,6 +63,7 @@ import { CoastalLogo } from './CoastalLogo';
 import { getAppTheme } from '../constants/themes';
 import { getCustomerMenuQrUrl } from '../utils/capacitorBridge';
 import { PWAInstallButton } from './PWAInstallButton';
+import { startPromoAdAudio, stopPromoAdAudio } from '../utils/audioAndAlerts';
 
 interface CustomerMenuViewProps {
   lang: Language;
@@ -161,6 +164,8 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [promoSlideIdx, setPromoSlideIdx] = useState(0);
   const [promoPopupDismissed, setPromoPopupDismissed] = useState(false);
+  const [promoSoundMuted, setPromoSoundMuted] = useState(false);
+  const [promoAutoplayBlocked, setPromoAutoplayBlocked] = useState(false);
 
   const menuQrUrl = getCustomerMenuQrUrl();
 
@@ -251,6 +256,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
       setSelectedItem(null);
       setCartOpen(false);
       setQrModalOpen(false);
+      stopPromoAdAudio();
       setPromoPopupDismissed(true);
     }
   }, [closeModalSignal]);
@@ -296,10 +302,86 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
   const safePromoIdx = promoAd.images.length > 0 ? promoSlideIdx % promoAd.images.length : 0;
   const hasPromoAdContent = promoAd.images.length > 0 || Boolean(promoAd.title) || Boolean(promoAd.desc);
   const adPopupOpen = subView === 'menu' && promoAd.enabled && hasPromoAdContent && !promoPopupDismissed;
+  const promoSoundActive = settings.promoAdSoundEnabled !== false;
+
+  const closePromoPopup = () => {
+    stopPromoAdAudio();
+    setPromoAutoplayBlocked(false);
+    setPromoPopupDismissed(true);
+  };
 
   useEffect(() => {
     onModalStateChange?.(Boolean(selectedItem || cartOpen || qrModalOpen || adPopupOpen));
   }, [selectedItem, cartOpen, qrModalOpen, adPopupOpen, onModalStateChange]);
+
+  useEffect(() => {
+    if (!adPopupOpen || !promoSoundActive || promoSoundMuted) {
+      stopPromoAdAudio();
+      setPromoAutoplayBlocked(false);
+      return;
+    }
+
+    let cancelled = false;
+    let gestureAttached = false;
+
+    const removeGestureListeners = () => {
+      if (!gestureAttached) return;
+      gestureAttached = false;
+      document.removeEventListener('pointerdown', handleUnlockGesture, true);
+      document.removeEventListener('keydown', handleUnlockGesture, true);
+    };
+
+    const handleUnlockGesture = (ev: Event) => {
+      const target = ev.target as HTMLElement | null;
+      if (target?.closest('[data-promo-close="true"]')) {
+        removeGestureListeners();
+        stopPromoAdAudio();
+        return;
+      }
+      removeGestureListeners();
+      if (cancelled) return;
+      startPromoAdAudio({
+        preset: settings.promoAdSoundPreset || 'freshly_groove',
+        customUrl: settings.promoAdAudioDataUrl,
+        loop: true,
+      }).then((res) => {
+        if (!cancelled && res.started) {
+          setPromoAutoplayBlocked(false);
+        }
+      });
+    };
+
+    startPromoAdAudio({
+      preset: settings.promoAdSoundPreset || 'freshly_groove',
+      customUrl: settings.promoAdAudioDataUrl,
+      loop: true,
+    }).then((res) => {
+      if (cancelled) {
+        stopPromoAdAudio();
+        return;
+      }
+      if (res.blocked) {
+        setPromoAutoplayBlocked(true);
+        gestureAttached = true;
+        document.addEventListener('pointerdown', handleUnlockGesture, true);
+        document.addEventListener('keydown', handleUnlockGesture, true);
+      } else {
+        setPromoAutoplayBlocked(false);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      removeGestureListeners();
+      stopPromoAdAudio();
+    };
+  }, [
+    adPopupOpen,
+    promoSoundActive,
+    promoSoundMuted,
+    settings.promoAdSoundPreset,
+    settings.promoAdAudioDataUrl,
+  ]);
 
   const heroLanguages: { code: Language; label: string; flag: string }[] = [
     { code: 'ar', label: 'عربي', flag: '🇪🇬' },
@@ -1683,21 +1765,21 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
         </div>
       )}
 
-      {/* Centered QR-Immediate Promo Ad Popup Modal (Languages + Close Button -> Reveals Menu) */}
+      {/* Centered QR-Immediate Promo Ad Popup Modal (Languages + Sound + Close Button -> Reveals Menu) */}
       {adPopupOpen && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label={promoAd.title || settings.cafeName}
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/78 backdrop-blur-xs p-3 sm:p-5 overflow-y-auto"
-          onClick={() => setPromoPopupDismissed(true)}
+          onClick={closePromoPopup}
         >
           <div
             className={`relative w-full max-w-lg bg-white border-2 ${theme.menuHeaderBorderClass} rounded-3xl overflow-hidden shadow-2xl my-auto max-h-[92dvh] flex flex-col`}
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Top Modal Header + Prominent Close Button */}
-            <div className={`px-4 py-3 ${theme.headerBgClass} border-b ${theme.headerBorderClass} text-white flex items-center justify-between gap-3 shrink-0`}>
+            {/* Top Modal Header + Sound Control + Prominent Close Button */}
+            <div className={`px-4 py-3 ${theme.headerBgClass} border-b ${theme.headerBorderClass} text-white flex items-center justify-between gap-2 shrink-0`}>
               <div className="min-w-0 flex flex-col gap-0.5">
                 <div className="flex items-center gap-2 text-xs sm:text-sm font-extrabold">
                   <Sparkles className={`w-4 h-4 shrink-0 ${theme.accentTextClass}`} />
@@ -1721,15 +1803,67 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                 )}
               </div>
 
-              <button
-                type="button"
-                onClick={() => setPromoPopupDismissed(true)}
-                className="min-h-[40px] px-3 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
-                aria-label={t.close}
-              >
-                <X className="w-4 h-4" />
-                <span>{t.close}</span>
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                {promoSoundActive && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (promoSoundMuted) {
+                        setPromoSoundMuted(false);
+                      } else if (promoAutoplayBlocked) {
+                        startPromoAdAudio({
+                          preset: settings.promoAdSoundPreset || 'freshly_groove',
+                          customUrl: settings.promoAdAudioDataUrl,
+                          loop: true,
+                        }).then((res) => {
+                          if (res.started) setPromoAutoplayBlocked(false);
+                        });
+                      } else {
+                        stopPromoAdAudio();
+                        setPromoSoundMuted(true);
+                      }
+                    }}
+                    className={`min-h-[40px] px-2.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      promoSoundMuted
+                        ? 'bg-white/10 border-white/20 text-white/80 hover:bg-white/20'
+                        : promoAutoplayBlocked
+                          ? 'bg-amber-400 border-amber-200 text-slate-950 hover:bg-amber-300'
+                          : 'bg-white/15 border-white/25 text-white hover:bg-white/25'
+                    }`}
+                    aria-label={promoSoundMuted ? 'Unmute ad melody' : 'Mute ad melody'}
+                  >
+                    {promoSoundMuted ? (
+                      <VolumeX className="w-4 h-4" />
+                    ) : (
+                      <Volume2 className="w-4 h-4" />
+                    )}
+                    <span className="hidden sm:inline">
+                      {promoSoundMuted
+                        ? lang === 'ar'
+                          ? 'مكتوم'
+                          : 'Muted'
+                        : promoAutoplayBlocked
+                          ? lang === 'ar'
+                            ? 'تشغيل النغمة'
+                            : 'Play Sound'
+                          : lang === 'ar'
+                            ? 'النغمة تعمل'
+                            : 'Sound On'}
+                    </span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  data-promo-close="true"
+                  onClick={closePromoPopup}
+                  className="min-h-[40px] px-3 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+                  aria-label={t.close}
+                >
+                  <X className="w-4 h-4" />
+                  <span>{t.close}</span>
+                </button>
+              </div>
             </div>
 
             {/* Language Switcher Bar Inside Popup */}
@@ -1848,8 +1982,9 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
             <div className={`px-4 py-3 border-t ${theme.surfaceBorderClass} ${theme.surfaceSoftBgClass} flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0`}>
               <button
                 type="button"
+                data-promo-close="true"
                 onClick={() => {
-                  setPromoPopupDismissed(true);
+                  closePromoPopup();
                   const targetCat =
                     promoAd.categoryId === 'all' ||
                     categories.some((c) => c.id === promoAd.categoryId)
@@ -1875,7 +2010,8 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
 
               <button
                 type="button"
-                onClick={() => setPromoPopupDismissed(true)}
+                data-promo-close="true"
+                onClick={closePromoPopup}
                 className={`min-h-[44px] px-5 rounded-xl bg-white border ${theme.surfaceBorderClass} ${theme.primaryTextClass} text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 hover:bg-slate-50 transition-colors cursor-pointer`}
               >
                 <X className="w-4 h-4" />

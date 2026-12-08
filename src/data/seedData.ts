@@ -50,6 +50,10 @@ export const DEFAULT_PROMO_AD = {
   descRu:
     'Согрейтесь нашими свежеприготовленными напитками: насыщенным горячим шоколадом или ароматной горячей матчей.',
   images: [DEFAULT_PROMO_AD_IMAGE],
+  soundEnabled: true,
+  soundPreset: 'freshly_groove' as const,
+  audioDataUrl: '',
+  audioName: '',
 };
 
 export const DEFAULT_SETTINGS: CafeSettings = {
@@ -82,6 +86,10 @@ export const DEFAULT_SETTINGS: CafeSettings = {
   promoAdDescDe: DEFAULT_PROMO_AD.descDe,
   promoAdDescRu: DEFAULT_PROMO_AD.descRu,
   promoAdImages: [...DEFAULT_PROMO_AD.images],
+  promoAdSoundEnabled: DEFAULT_PROMO_AD.soundEnabled,
+  promoAdSoundPreset: DEFAULT_PROMO_AD.soundPreset,
+  promoAdAudioDataUrl: DEFAULT_PROMO_AD.audioDataUrl,
+  promoAdAudioName: DEFAULT_PROMO_AD.audioName,
 };
 
 export const INITIAL_CATEGORIES: MenuCategory[] = [

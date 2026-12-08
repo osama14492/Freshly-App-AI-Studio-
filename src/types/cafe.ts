@@ -32,6 +32,14 @@ export type OrderAlertTone =
   | 'urgent_alarm'
   | 'soft_chime';
 
+export type PromoAdSoundPreset =
+  | 'freshly_groove'
+  | 'tropical_breeze'
+  | 'warm_espresso'
+  | 'golden_welcome'
+  | 'crystal_harp'
+  | 'custom';
+
 export interface CafeSettings {
   cafeName: string;
   tagline: string;
@@ -74,6 +82,10 @@ export interface CafeSettings {
   promoAdDescDe?: string;
   promoAdDescRu?: string;
   promoAdImages?: string[];
+  promoAdSoundEnabled?: boolean;
+  promoAdSoundPreset?: PromoAdSoundPreset;
+  promoAdAudioDataUrl?: string;
+  promoAdAudioName?: string;
   updatedAt?: unknown;
 }
 

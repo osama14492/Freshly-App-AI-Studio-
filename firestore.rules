@@ -95,6 +95,7 @@ service cloud.firestore {
         'promoAdTitleAr', 'promoAdTitleEn', 'promoAdTitleFr', 'promoAdTitleDe', 'promoAdTitleRu',
         'promoAdDescAr', 'promoAdDescEn', 'promoAdDescFr', 'promoAdDescDe', 'promoAdDescRu',
         'promoAdImages',
+        'promoAdSoundEnabled', 'promoAdSoundPreset', 'promoAdAudioDataUrl', 'promoAdAudioName',
         'updatedAt'
       ])
       && data.cafeName is string && data.cafeName.size() >= 1 && data.cafeName.size() <= 80
@@ -147,6 +148,10 @@ service cloud.firestore {
         && (data.promoAdImages.size() < 5 || (data.promoAdImages[4] is string && data.promoAdImages[4].size() <= 220000))
         && (data.promoAdImages.size() < 6 || (data.promoAdImages[5] is string && data.promoAdImages[5].size() <= 220000))
       ))
+      && (!('promoAdSoundEnabled' in data) || data.promoAdSoundEnabled is bool)
+      && (!('promoAdSoundPreset' in data) || data.promoAdSoundPreset in ['freshly_groove', 'tropical_breeze', 'warm_espresso', 'golden_welcome', 'crystal_harp', 'custom'])
+      && (!('promoAdAudioDataUrl' in data) || (data.promoAdAudioDataUrl is string && data.promoAdAudioDataUrl.size() <= 240000))
+      && (!('promoAdAudioName' in data) || (data.promoAdAudioName is string && data.promoAdAudioName.size() <= 80))
       && data.updatedAt is timestamp;
     }
 
@@ -451,7 +456,9 @@ service cloud.firestore {
           'promoAdEnabled', 'promoAdAutoDate', 'promoAdCategoryId',
           'promoAdTitleAr', 'promoAdTitleEn', 'promoAdTitleFr', 'promoAdTitleDe', 'promoAdTitleRu',
           'promoAdDescAr', 'promoAdDescEn', 'promoAdDescFr', 'promoAdDescDe', 'promoAdDescRu',
-          'promoAdImages', 'updatedAt'
+          'promoAdImages',
+          'promoAdSoundEnabled', 'promoAdSoundPreset', 'promoAdAudioDataUrl', 'promoAdAudioName',
+          'updatedAt'
         ]))
       );
       allow delete: if (isAdmin() || hasPerm('settings')) && isValidId(settingId);

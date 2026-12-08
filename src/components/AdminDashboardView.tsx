@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Archive,
@@ -29,6 +29,7 @@ import {
   Lock,
   LogIn,
   LogOut,
+  Music,
   Package,
   Palette,
   PauseCircle,
@@ -54,6 +55,7 @@ import {
   Upload,
   UserPlus,
   Volume2,
+  VolumeX,
   Wallet,
   Wifi,
   WifiOff,
@@ -83,6 +85,7 @@ import {
   PaymentGatewayProvider,
   PaymentMethod,
   PaymentStatus,
+  PromoAdSoundPreset,
   ShiftReport,
   StaffInvite,
   StaffMember,
@@ -104,11 +107,15 @@ import {
 } from './LocalizedHelper';
 import {
   ORDER_ALERT_TONES,
+  PROMO_AD_SOUNDS,
   playOrderAlertChime,
   previewOrderAlertTone,
+  processPhoneAudioFileToDataUrl,
   requestBackgroundNotificationPermission,
   setActiveOrderAlertTone,
   showBackgroundNotification,
+  startPromoAdAudio,
+  stopPromoAdAudio,
 } from '../utils/audioAndAlerts';
 import {
   CATEGORY_THUMBNAILS,
@@ -974,6 +981,15 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [uploadingPromoImgs, setUploadingPromoImgs] = useState(false);
   const [savingPromoAd, setSavingPromoAd] = useState(false);
   const [promoAdSavedToast, setPromoAdSavedToast] = useState(false);
+  const [previewingPromoSound, setPreviewingPromoSound] = useState<string | null>(null);
+  const [uploadingPromoAudio, setUploadingPromoAudio] = useState(false);
+  const [promoAudioUrlInput, setPromoAudioUrlInput] = useState('');
+
+  useEffect(() => {
+    return () => {
+      stopPromoAdAudio();
+    };
+  }, []);
 
   // Backups
   const [backupLabel, setBackupLabel] = useState('');
@@ -4896,6 +4912,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             const draftPromoImages = getPromoAdImages(settingsDraft);
             const isAdEnabled = settingsDraft.promoAdEnabled !== false;
             const isAutoDate = settingsDraft.promoAdAutoDate !== false;
+            const isAdSoundEnabled = settingsDraft.promoAdSoundEnabled !== false;
+            const activePromoSoundPreset: PromoAdSoundPreset =
+              settingsDraft.promoAdSoundPreset || 'freshly_groove';
+            const customPromoAudioUrl = settingsDraft.promoAdAudioDataUrl || '';
+            const customPromoAudioName = settingsDraft.promoAdAudioName || '';
             const liveDatePreview = new Date().toLocaleDateString(
               lang === 'ar' ? 'ar-EG' : lang === 'fr' ? 'fr-FR' : lang === 'de' ? 'de-DE' : lang === 'ru' ? 'ru-RU' : 'en-US',
               { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }
@@ -4903,6 +4924,102 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             const previewTitle = getPromoAdTitle(settingsDraft, lang);
             const previewDesc = getPromoAdDesc(settingsDraft, lang);
             const totalImgBytes = draftPromoImages.reduce((sum, img) => sum + img.length, 0);
+
+            const handleTogglePreviewPromoSound = async (
+              key: string,
+              preset: PromoAdSoundPreset,
+              customUrl?: string
+            ) => {
+              if (previewingPromoSound === key) {
+                stopPromoAdAudio();
+                setPreviewingPromoSound(null);
+                return;
+              }
+              stopPromoAdAudio();
+              setPreviewingPromoSound(key);
+              const res = await startPromoAdAudio({
+                preset,
+                customUrl,
+                loop: false,
+              });
+              if (res.blocked) {
+                setPreviewingPromoSound(null);
+                setPromoAdStatusMsg(
+                  lang === 'ar'
+                    ? 'تعذر تشغيل المعاينة على المتصفح الحالي — تأكد من رفع مستوى الصوت.'
+                    : 'Could not preview sound on this device.'
+                );
+              }
+            };
+
+            const handleUploadPhonePromoAudio = async (
+              e: React.ChangeEvent<HTMLInputElement>
+            ) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (!file) return;
+              stopPromoAdAudio();
+              setPreviewingPromoSound(null);
+              setUploadingPromoAudio(true);
+              setPromoAdStatusMsg(null);
+              try {
+                const encodedUrl = await processPhoneAudioFileToDataUrl(file);
+                if (totalImgBytes + encodedUrl.length > 840000) {
+                  setPromoAdStatusMsg(
+                    lang === 'ar'
+                      ? 'مساحة الصور + النغمة تجاوزت الحد السحابي المسموح. احذف صورة إضافية أو اختر مقطعاً أصغر أو رابط صوت.'
+                      : 'Combined ad images and audio exceed cloud document size limit.'
+                  );
+                  return;
+                }
+                const safeName = file.name.slice(0, 80);
+                setSettingsDraft({
+                  ...settingsDraft,
+                  promoAdSoundEnabled: true,
+                  promoAdSoundPreset: 'custom',
+                  promoAdAudioDataUrl: encodedUrl,
+                  promoAdAudioName: safeName,
+                });
+                setPreviewingPromoSound('custom');
+                await startPromoAdAudio({
+                  preset: 'custom',
+                  customUrl: encodedUrl,
+                  loop: false,
+                });
+              } catch {
+                setPromoAdStatusMsg(
+                  lang === 'ar'
+                    ? 'تعذر قراءة الملف الصوتي المحدد من الهاتف. جرب ملف MP3 أو M4A أو WAV.'
+                    : 'Could not decode the selected audio file. Try MP3, M4A, or WAV.'
+                );
+              } finally {
+                setUploadingPromoAudio(false);
+              }
+            };
+
+            const handleApplyPromoAudioUrl = () => {
+              const trimmed = promoAudioUrlInput.trim();
+              if (!trimmed) return;
+              if (trimmed.length > 235000) {
+                setPromoAdStatusMsg(
+                  lang === 'ar' ? 'رابط الصوت طويل جداً.' : 'Audio URL is too long.'
+                );
+                return;
+              }
+              stopPromoAdAudio();
+              setPreviewingPromoSound(null);
+              setSettingsDraft({
+                ...settingsDraft,
+                promoAdSoundEnabled: true,
+                promoAdSoundPreset: 'custom',
+                promoAdAudioDataUrl: trimmed,
+                promoAdAudioName:
+                  trimmed.split('/').pop()?.split('?')[0]?.slice(0, 80) ||
+                  (lang === 'ar' ? 'نغمة خارجية' : 'External Audio'),
+              });
+              setPromoAudioUrlInput('');
+              setPromoAdStatusMsg(null);
+            };
 
             const movePromoImage = (idx: number, dir: -1 | 1) => {
               const nextIdx = idx + dir;
@@ -5002,6 +5119,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
+                  stopPromoAdAudio();
+                  setPreviewingPromoSound(null);
                   setSavingPromoAd(true);
                   setPromoAdStatusMsg(null);
                   try {
@@ -5010,6 +5129,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       promoAdEnabled: isAdEnabled,
                       promoAdAutoDate: isAutoDate,
                       promoAdImages: draftPromoImages,
+                      promoAdSoundEnabled: isAdSoundEnabled,
+                      promoAdSoundPreset: activePromoSoundPreset,
+                      promoAdAudioDataUrl: customPromoAudioUrl,
+                      promoAdAudioName: customPromoAudioName,
                     });
                     setPromoAdSavedToast(true);
                     setTimeout(() => setPromoAdSavedToast(false), 3200);
@@ -5394,20 +5517,323 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   </div>
                 )}
 
+                {/* Promo Ad Welcome Audio / Phone Ringtone Picker */}
+                <div className="rounded-2xl border-2 border-emerald-200 bg-emerald-50/40 p-4 sm:p-5 space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <h4 className="text-sm font-extrabold text-[#06283D] flex items-center gap-2">
+                        <Music className="w-4 h-4 text-emerald-700" />
+                        <span>
+                          {lang === 'ar'
+                            ? 'نغمة الإعلان الترحيبية (تتوقف عند الإغلاق وتُغيَّر من الهاتف)'
+                            : 'Promo Ad Soundtrack (Auto-stops on Close, Customizable from Phone)'}
+                        </span>
+                      </h4>
+                      <p className="text-[11px] text-slate-600 mt-0.5">
+                        {lang === 'ar'
+                          ? 'تعمل تلقائياً مع نافذة الإعلان المنبثقة وتتوقف فوراً عند ضغط العميل على إغلاق أو دخول المنيو.'
+                          : 'Plays automatically with the promo popup and stops instantly when closed.'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isAdSoundEnabled) {
+                          stopPromoAdAudio();
+                          setPreviewingPromoSound(null);
+                        }
+                        setSettingsDraft({
+                          ...settingsDraft,
+                          promoAdSoundEnabled: !isAdSoundEnabled,
+                        });
+                      }}
+                      className={`min-h-[44px] px-4 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 border cursor-pointer shrink-0 ${
+                        isAdSoundEnabled
+                          ? 'bg-emerald-600 border-emerald-700 text-white'
+                          : 'bg-slate-100 border-slate-300 text-slate-700'
+                      }`}
+                    >
+                      {isAdSoundEnabled ? (
+                        <Volume2 className="w-4 h-4" />
+                      ) : (
+                        <VolumeX className="w-4 h-4" />
+                      )}
+                      <span>
+                        {isAdSoundEnabled
+                          ? lang === 'ar'
+                            ? 'النغمة مفعّلة مع الإعلان'
+                            : 'Ad Sound Enabled'
+                          : lang === 'ar'
+                            ? 'النغمة مكتومة'
+                            : 'Ad Sound Muted'}
+                      </span>
+                    </button>
+                  </div>
+
+                  {/* Built-in Cafe Melodies Grid */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    {PROMO_AD_SOUNDS.map((sound) => {
+                      const isSelected = activePromoSoundPreset === sound.id;
+                      const isPlaying = previewingPromoSound === sound.id;
+                      return (
+                        <div
+                          key={sound.id}
+                          className={`rounded-xl border p-3 flex items-center justify-between gap-2 transition-colors ${
+                            isSelected
+                              ? 'bg-emerald-600 border-emerald-700 text-white shadow-xs'
+                              : 'bg-white border-sky-200 text-[#06283D] hover:border-emerald-400'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSettingsDraft({
+                                ...settingsDraft,
+                                promoAdSoundEnabled: true,
+                                promoAdSoundPreset: sound.id,
+                              });
+                            }}
+                            className="flex-1 text-start min-h-[44px] flex flex-col justify-center cursor-pointer"
+                          >
+                            <span className="text-xs font-extrabold">
+                              {lang === 'ar' ? sound.labelAr : sound.labelEn}
+                            </span>
+                            <span
+                              className={`text-[10px] mt-0.5 ${
+                                isSelected ? 'text-emerald-100' : 'text-slate-500'
+                              }`}
+                            >
+                              {lang === 'ar' ? sound.descAr : sound.descEn}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleTogglePreviewPromoSound(sound.id, sound.id)
+                            }
+                            aria-label={isPlaying ? 'Stop preview' : 'Preview sound'}
+                            className={`min-h-[44px] min-w-[44px] px-2.5 rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer shrink-0 ${
+                              isSelected
+                                ? 'bg-white/20 hover:bg-white/30 text-white'
+                                : 'bg-sky-50 hover:bg-sky-100 text-[#0B4F6C]'
+                            }`}
+                          >
+                            {isPlaying ? (
+                              <PauseCircle className="w-4 h-4" />
+                            ) : (
+                              <PlayCircle className="w-4 h-4" />
+                            )}
+                            <span>
+                              {isPlaying
+                                ? lang === 'ar'
+                                  ? 'إيقاف'
+                                  : 'Stop'
+                                : lang === 'ar'
+                                  ? 'تشغيل'
+                                  : 'Play'}
+                            </span>
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Upload Ringtone / Audio Clip directly from Phone */}
+                  <div className="bg-white border border-emerald-200 rounded-xl p-3.5 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                      <div className="space-y-0.5">
+                        <div className="text-xs font-extrabold text-[#06283D] flex items-center gap-1.5">
+                          <Smartphone className="w-4 h-4 text-emerald-700" />
+                          <span>
+                            {lang === 'ar'
+                              ? 'تغيير النغمة بملف صوتي من هاتفك (MP3 / M4A / WAV)'
+                              : 'Upload Custom Ringtone / Audio from Phone'}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500">
+                          {lang === 'ar'
+                            ? 'يتم ضغط النغمة تلقائياً لتعمل بسرعة فائقة على كل الهواتف دون استهلاك مساحة.'
+                            : 'Automatically optimized for instant playback across all phones.'}
+                        </p>
+                      </div>
+
+                      <label className="min-h-[44px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer shrink-0">
+                        <Upload className="w-4 h-4" />
+                        <span>
+                          {uploadingPromoAudio
+                            ? lang === 'ar'
+                              ? 'جارٍ تجهيز النغمة...'
+                              : 'Processing...'
+                            : lang === 'ar'
+                              ? 'اختيار نغمة من الهاتف'
+                              : 'Choose Audio from Phone'}
+                        </span>
+                        <input
+                          type="file"
+                          accept="audio/*"
+                          disabled={uploadingPromoAudio}
+                          onChange={handleUploadPhonePromoAudio}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
+
+                    {customPromoAudioUrl && (
+                      <div
+                        className={`rounded-xl border p-3 flex flex-wrap items-center justify-between gap-2.5 ${
+                          activePromoSoundPreset === 'custom'
+                            ? 'bg-emerald-50 border-emerald-400'
+                            : 'bg-slate-50 border-slate-200'
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-extrabold text-[#06283D] truncate flex items-center gap-1.5">
+                            <Music className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                            <span className="truncate">
+                              {customPromoAudioName ||
+                                (lang === 'ar' ? 'نغمة الهاتف المخصصة' : 'Custom Phone Audio')}
+                            </span>
+                          </div>
+                          <div className="text-[10px] text-slate-500 font-mono-tabular mt-0.5">
+                            {activePromoSoundPreset === 'custom'
+                              ? lang === 'ar'
+                                ? 'مفعّلة الآن للإعلان'
+                                : 'Active for Promo Ad'
+                              : lang === 'ar'
+                                ? 'محفوظة (اضغط تفعيل لاستخدامها)'
+                                : 'Saved (tap Use to activate)'}
+                            {customPromoAudioUrl.startsWith('data:') &&
+                              ` · ${Math.round(customPromoAudioUrl.length / 1024)} KB`}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {activePromoSoundPreset !== 'custom' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSettingsDraft({
+                                  ...settingsDraft,
+                                  promoAdSoundEnabled: true,
+                                  promoAdSoundPreset: 'custom',
+                                })
+                              }
+                              className="min-h-[44px] px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                            >
+                              {lang === 'ar' ? 'تفعيل هذه النغمة' : 'Use Custom'}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleTogglePreviewPromoSound(
+                                'custom',
+                                'custom',
+                                customPromoAudioUrl
+                              )
+                            }
+                            className="min-h-[44px] px-3 rounded-lg bg-sky-100 hover:bg-sky-200 text-[#0B4F6C] text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            {previewingPromoSound === 'custom' ? (
+                              <PauseCircle className="w-4 h-4" />
+                            ) : (
+                              <PlayCircle className="w-4 h-4" />
+                            )}
+                            <span>
+                              {previewingPromoSound === 'custom'
+                                ? lang === 'ar'
+                                  ? 'إيقاف'
+                                  : 'Stop'
+                                : lang === 'ar'
+                                  ? 'معاينة'
+                                  : 'Preview'}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              stopPromoAdAudio();
+                              setPreviewingPromoSound(null);
+                              setSettingsDraft({
+                                ...settingsDraft,
+                                promoAdSoundPreset:
+                                  activePromoSoundPreset === 'custom'
+                                    ? 'freshly_groove'
+                                    : activePromoSoundPreset,
+                                promoAdAudioDataUrl: '',
+                                promoAdAudioName: '',
+                              });
+                            }}
+                            aria-label="Remove custom audio"
+                            className="min-h-[44px] min-w-[44px] px-2.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold inline-flex items-center justify-center cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Optional direct audio URL input */}
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="url"
+                        dir="ltr"
+                        value={promoAudioUrlInput}
+                        onChange={(e) => setPromoAudioUrlInput(e.target.value)}
+                        placeholder={
+                          lang === 'ar'
+                            ? 'أو الصق رابط ملف صوت مباشر (https://...mp3)'
+                            : 'Or paste direct audio URL (https://...mp3)'
+                        }
+                        className="flex-1 min-h-[44px] px-3 rounded-xl border border-sky-200 bg-white text-xs text-slate-900"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleApplyPromoAudioUrl}
+                        className="min-h-[44px] px-4 rounded-xl bg-sky-100 hover:bg-sky-200 text-[#0B4F6C] text-xs font-bold cursor-pointer shrink-0"
+                      >
+                        {lang === 'ar' ? 'استخدام الرابط' : 'Use Audio URL'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
                 {/* Live Customer Preview Card */}
                 <div className="rounded-2xl border border-sky-200 bg-[#F4FAFC] p-4 space-y-2.5">
-                  <div className="flex items-center justify-between text-[11px] font-bold text-slate-600">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-slate-600">
                     <span>
                       {lang === 'ar'
-                        ? 'معاينة الإعلان كما يظهر للعميل عند مسح الباركود:'
-                        : 'Live Customer QR Scan Preview:'}
+                        ? 'معاينة الإعلان المنبثق الذي يظهر للعميل عند مسح الباركود:'
+                        : 'Live Centered QR Popup Preview:'}
                     </span>
-                    {isAutoDate && (
-                      <span className="inline-flex items-center gap-1 text-[#0B4F6C]">
-                        <Calendar className="w-3.5 h-3.5" />
-                        <span>{liveDatePreview}</span>
+                    <div className="flex items-center gap-3">
+                      <span className="inline-flex items-center gap-1 text-emerald-700">
+                        {isAdSoundEnabled ? (
+                          <Volume2 className="w-3.5 h-3.5" />
+                        ) : (
+                          <VolumeX className="w-3.5 h-3.5 text-slate-500" />
+                        )}
+                        <span>
+                          {isAdSoundEnabled
+                            ? activePromoSoundPreset === 'custom' && customPromoAudioUrl
+                              ? customPromoAudioName || (lang === 'ar' ? 'نغمة مخصصة' : 'Custom Audio')
+                              : lang === 'ar'
+                                ? PROMO_AD_SOUNDS.find((s) => s.id === activePromoSoundPreset)?.labelAr ||
+                                  'نغمة ترحيبية'
+                                : PROMO_AD_SOUNDS.find((s) => s.id === activePromoSoundPreset)?.labelEn ||
+                                  'Welcome Audio'
+                            : lang === 'ar'
+                              ? 'بدون نغمة'
+                              : 'Muted'}
+                        </span>
                       </span>
-                    )}
+                      {isAutoDate && (
+                        <span className="inline-flex items-center gap-1 text-[#0B4F6C]">
+                          <Calendar className="w-3.5 h-3.5" />
+                          <span>{liveDatePreview}</span>
+                        </span>
+                      )}
+                    </div>
                   </div>
                   {!isAdEnabled ? (
                     <div className="p-3 rounded-xl bg-white border border-slate-200 text-xs text-slate-500">
@@ -5447,7 +5873,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 <div className="flex flex-wrap items-center gap-3">
                   <button
                     type="submit"
-                    disabled={savingPromoAd || uploadingPromoImgs}
+                    disabled={savingPromoAd || uploadingPromoImgs || uploadingPromoAudio}
                     className="min-h-[44px] px-6 rounded-xl bg-[#0B4F6C] text-white text-xs sm:text-sm font-bold hover:bg-[#06283D] flex items-center gap-2 disabled:opacity-60 cursor-pointer"
                   >
                     <Save className="w-4 h-4" />

@@ -3635,6 +3635,10 @@ export default function App() {
                     .map((u) => u.slice(0, 210000)),
                 }
               : {}),
+            promoAdSoundEnabled: s.promoAdSoundEnabled !== false,
+            promoAdSoundPreset: s.promoAdSoundPreset || 'freshly_groove',
+            promoAdAudioDataUrl: typeof s.promoAdAudioDataUrl === 'string' ? s.promoAdAudioDataUrl.slice(0, 235000) : '',
+            promoAdAudioName: typeof s.promoAdAudioName === 'string' ? s.promoAdAudioName.slice(0, 80) : '',
             updatedAt: serverTimestamp(),
           })
         );
@@ -3798,6 +3802,10 @@ export default function App() {
               .map((u) => u.slice(0, 210000)),
           }
         : {}),
+      promoAdSoundEnabled: next.promoAdSoundEnabled !== false,
+      promoAdSoundPreset: next.promoAdSoundPreset || 'freshly_groove',
+      promoAdAudioDataUrl: typeof next.promoAdAudioDataUrl === 'string' ? next.promoAdAudioDataUrl.slice(0, 235000) : '',
+      promoAdAudioName: typeof next.promoAdAudioName === 'string' ? next.promoAdAudioName.slice(0, 80) : '',
     };
 
     if (isPureDemo) {

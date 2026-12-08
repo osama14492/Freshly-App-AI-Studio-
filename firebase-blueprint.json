@@ -46,6 +46,10 @@
         "promoAdDescDe": { "type": "string", "maxLength": 400 },
         "promoAdDescRu": { "type": "string", "maxLength": 400 },
         "promoAdImages": { "type": "array", "description": "Up to 6 poster image URLs or compressed data URLs." },
+        "promoAdSoundEnabled": { "type": "boolean" },
+        "promoAdSoundPreset": { "type": "string", "enum": ["freshly_groove", "tropical_breeze", "warm_espresso", "golden_welcome", "crystal_harp", "custom"] },
+        "promoAdAudioDataUrl": { "type": "string", "maxLength": 240000 },
+        "promoAdAudioName": { "type": "string", "maxLength": 80 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
