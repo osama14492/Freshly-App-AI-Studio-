@@ -24,7 +24,7 @@ function createFirestoreInstance() {
     return initializeFirestore(
       app,
       {
-        experimentalForceLongPolling: true,
+        experimentalAutoDetectLongPolling: true,
         localCache: persistentLocalCache({
           tabManager: persistentMultipleTabManager(),
         }),
@@ -105,19 +105,30 @@ export async function testConnection(): Promise<boolean> {
       await getDocFromServer(doc(db, 'test', 'connection'));
       return true;
     } catch (error) {
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as { code?: unknown }).code || '')
+          : '';
       const msg = error instanceof Error ? error.message : String(error);
-      if (msg.includes('permission-denied') || msg.includes('Missing or insufficient permissions')) {
+      if (
+        code === 'permission-denied' ||
+        msg.includes('permission-denied') ||
+        msg.includes('Missing or insufficient permissions')
+      ) {
         // Server responded cleanly (connection is healthy)
         return true;
       }
-      if (msg.includes('the client is offline')) {
+      if (
+        code === 'unavailable' ||
+        code === 'deadline-exceeded' ||
+        msg.includes('unavailable') ||
+        msg.includes('the client is offline')
+      ) {
         if (attempt === 0) {
-          await new Promise((r) => setTimeout(r, 800));
+          await new Promise((r) => setTimeout(r, 900));
           continue;
         }
-        if (typeof navigator === 'undefined' || navigator.onLine !== false) {
-          console.warn('Firestore backend unreachable on startup; operating with local cache until reconnected.');
-        }
+        return false;
       }
       return false;
     }

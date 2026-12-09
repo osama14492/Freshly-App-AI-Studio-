@@ -29,6 +29,13 @@ import {
   saveRememberedStaff,
 } from './utils/offlineQueue';
 import {
+  loadSavedRingtones,
+  loadSavedRingtonesSync,
+  mergeRingtoneLists,
+  saveAllRingtonesToIdb,
+  SavedCustomRingtone,
+} from './utils/ringtoneLibrary';
+import {
   bootstrapLanState,
   deleteLanCustody,
   deleteLanExpense,
@@ -195,6 +202,13 @@ function withNetworkTimeout<T>(promise: Promise<T>, ms = 3500): Promise<T> {
 }
 
 function isNetworkFailure(err: unknown): boolean {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code || '').toLowerCase()
+      : '';
+  if (code === 'unavailable' || code === 'deadline-exceeded' || code === 'aborted') {
+    return true;
+  }
   const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
   return (
     msg.includes('offline') ||
@@ -328,6 +342,16 @@ export default function App() {
   langRef.current = lang;
   const tRef = useRef(TRANSLATIONS[lang]);
   const settingsRef = useRef<CafeSettings>(DEFAULT_SETTINGS);
+  const savingSettingsRef = useRef<boolean>(false);
+  const lastLocalSettingsSaveAtRef = useRef<number>(0);
+  const settingsWriteFailedRef = useRef<boolean>(false);
+  const remotePromoAudioRef = useRef<{ dataUrl: string; name: string } | null>(null);
+  const remoteOrderAudioRef = useRef<{ dataUrl: string; name: string } | null>(null);
+  const [customRingtones, setCustomRingtones] = useState<SavedCustomRingtone[]>(() =>
+    loadSavedRingtonesSync()
+  );
+  const customRingtonesRef = useRef<SavedCustomRingtone[]>(customRingtones);
+  customRingtonesRef.current = customRingtones;
   const latestNavStateRef = useRef<{
     route: AppRoute;
     hasReceipt: boolean;
@@ -522,6 +546,22 @@ export default function App() {
     setTimeout(() => setToastMsg((curr) => (curr === msg ? null : curr)), 3500);
   };
 
+  // Hydrate persistent custom phone ringtones from IndexedDB on startup
+  useEffect(() => {
+    let cancelled = false;
+    loadSavedRingtones().then((loaded) => {
+      if (cancelled || loaded.length === 0) return;
+      setCustomRingtones((prev) => {
+        const merged = mergeRingtoneLists(prev, loaded);
+        customRingtonesRef.current = merged;
+        return merged;
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // Startup connection check & Auth listener (supports pre-created Staff Invites + Offline Remembered Staff)
   useEffect(() => {
     if (networkMode !== 'lan') {
@@ -675,33 +715,172 @@ export default function App() {
     const unsubSettings = onSnapshot(
       doc(db, 'cafe_settings', 'storefront'),
       (snap) => {
-        if (snap.exists()) {
-          const raw = snap.data() as CafeSettings;
-          const legacyNames = new Set([
-            '',
-            'BlueWave Café',
-            'FRESHLY · PREMIER BEVERIDGE CO.',
-            'FRESHLY PREMIER BEVERIDGE CO.',
-            'Freshly Premier Beveridge Co',
-          ]);
-          const legacyFooters = new Set([
-            '',
-            'FRESHLY · PREMIER BEVERIDGE CO. — Good Drinks... Good Mood',
-            'Freshly Premier Beveridge Co — Good Drinks... Good Mood',
-          ]);
-          setSettings({
-            ...raw,
-            cafeName: legacyNames.has((raw.cafeName || '').trim())
-              ? 'FRESHLY · Premier Beveridge Co'
-              : raw.cafeName,
-            receiptFooter: legacyFooters.has((raw.receiptFooter || '').trim())
-              ? 'FRESHLY · Premier Beveridge Co — Good Drinks... Good Mood'
-              : raw.receiptFooter,
-          });
+        if (!snap.exists()) return;
+        if (savingSettingsRef.current || getOfflineQueue().some((a) => a.type === 'settings')) {
+          return;
         }
+        if (
+          !snap.metadata.hasPendingWrites &&
+          (settingsWriteFailedRef.current || Date.now() - lastLocalSettingsSaveAtRef.current < 8000)
+        ) {
+          return;
+        }
+        const raw = snap.data() as CafeSettings;
+        const legacyNames = new Set([
+          '',
+          'BlueWave Café',
+          'FRESHLY · PREMIER BEVERIDGE CO.',
+          'FRESHLY PREMIER BEVERIDGE CO.',
+          'Freshly Premier Beveridge Co',
+        ]);
+        const legacyFooters = new Set([
+          '',
+          'FRESHLY · PREMIER BEVERIDGE CO. — Good Drinks... Good Mood',
+          'Freshly Premier Beveridge Co — Good Drinks... Good Mood',
+        ]);
+        setSettings((prev) => ({
+          ...prev,
+          ...raw,
+          cafeName: legacyNames.has((raw.cafeName || '').trim())
+            ? 'FRESHLY · Premier Beveridge Co'
+            : raw.cafeName,
+          receiptFooter: legacyFooters.has((raw.receiptFooter || '').trim())
+            ? 'FRESHLY · Premier Beveridge Co — Good Drinks... Good Mood'
+            : raw.receiptFooter,
+          promoAdAudioDataUrl:
+            remotePromoAudioRef.current !== null
+              ? remotePromoAudioRef.current.dataUrl
+              : raw.promoAdAudioDataUrl || '',
+          promoAdAudioName:
+            (remotePromoAudioRef.current !== null && remotePromoAudioRef.current.name) ||
+            raw.promoAdAudioName ||
+            '',
+          orderAlertToneDataUrl:
+            remoteOrderAudioRef.current !== null
+              ? remoteOrderAudioRef.current.dataUrl
+              : raw.orderAlertToneDataUrl || '',
+          orderAlertToneName:
+            (remoteOrderAudioRef.current !== null && remoteOrderAudioRef.current.name) ||
+            raw.orderAlertToneName ||
+            '',
+        }));
       },
       (err) => {
         console.warn('Settings listener fallback:', err.message);
+      }
+    );
+
+    const unsubPromoAudio = onSnapshot(
+      doc(db, 'cafe_settings', 'promo_audio'),
+      (snap) => {
+        if (!snap.exists()) return;
+        const data = snap.data() as { audioDataUrl?: string; audioName?: string };
+        remotePromoAudioRef.current = {
+          dataUrl: typeof data.audioDataUrl === 'string' ? data.audioDataUrl : '',
+          name: typeof data.audioName === 'string' ? data.audioName : '',
+        };
+        if (remotePromoAudioRef.current.dataUrl) {
+          const syncedEntry: SavedCustomRingtone = {
+            id: 'cloud_promo_active',
+            name: remotePromoAudioRef.current.name || 'نغمة الإعلان المخصصة',
+            dataUrl: remotePromoAudioRef.current.dataUrl,
+            target: 'promo',
+            createdAtMs: Date.now(),
+          };
+          setCustomRingtones((prev) => {
+            if (prev.some((x) => x.target === 'promo' && x.dataUrl === syncedEntry.dataUrl)) {
+              return prev;
+            }
+            const merged = mergeRingtoneLists(prev, [syncedEntry]);
+            customRingtonesRef.current = merged;
+            void saveAllRingtonesToIdb(merged);
+            return merged;
+          });
+        }
+        if (
+          savingSettingsRef.current ||
+          getOfflineQueue().some((a) => a.type === 'settings') ||
+          (!snap.metadata.hasPendingWrites &&
+            (settingsWriteFailedRef.current || Date.now() - lastLocalSettingsSaveAtRef.current < 8000))
+        ) {
+          return;
+        }
+        setSettings((prev) => ({
+          ...prev,
+          promoAdAudioDataUrl: remotePromoAudioRef.current?.dataUrl || '',
+          promoAdAudioName: remotePromoAudioRef.current?.name || prev.promoAdAudioName || '',
+        }));
+      },
+      (err) => {
+        console.warn('Promo audio listener fallback:', err.message);
+      }
+    );
+
+    const unsubOrderAudio = onSnapshot(
+      doc(db, 'cafe_settings', 'order_audio'),
+      (snap) => {
+        if (!snap.exists()) return;
+        const data = snap.data() as { audioDataUrl?: string; audioName?: string };
+        remoteOrderAudioRef.current = {
+          dataUrl: typeof data.audioDataUrl === 'string' ? data.audioDataUrl : '',
+          name: typeof data.audioName === 'string' ? data.audioName : '',
+        };
+        if (remoteOrderAudioRef.current.dataUrl) {
+          const syncedEntry: SavedCustomRingtone = {
+            id: 'cloud_order_active',
+            name: remoteOrderAudioRef.current.name || 'نغمة الطلبات المخصصة',
+            dataUrl: remoteOrderAudioRef.current.dataUrl,
+            target: 'order',
+            createdAtMs: Date.now(),
+          };
+          setCustomRingtones((prev) => {
+            if (prev.some((x) => x.target === 'order' && x.dataUrl === syncedEntry.dataUrl)) {
+              return prev;
+            }
+            const merged = mergeRingtoneLists(prev, [syncedEntry]);
+            customRingtonesRef.current = merged;
+            void saveAllRingtonesToIdb(merged);
+            return merged;
+          });
+        }
+        if (
+          savingSettingsRef.current ||
+          getOfflineQueue().some((a) => a.type === 'settings') ||
+          (!snap.metadata.hasPendingWrites &&
+            (settingsWriteFailedRef.current || Date.now() - lastLocalSettingsSaveAtRef.current < 8000))
+        ) {
+          return;
+        }
+        setSettings((prev) => ({
+          ...prev,
+          orderAlertToneDataUrl: remoteOrderAudioRef.current?.dataUrl || '',
+          orderAlertToneName: remoteOrderAudioRef.current?.name || prev.orderAlertToneName || '',
+        }));
+      },
+      (err) => {
+        console.warn('Order audio listener fallback:', err.message);
+      }
+    );
+
+    const unsubRingtoneLibrary = onSnapshot(
+      doc(db, 'cafe_settings', 'ringtone_library'),
+      (snap) => {
+        if (!snap.exists()) return;
+        const data = snap.data() as { tones?: SavedCustomRingtone[] };
+        if (!Array.isArray(data.tones)) return;
+        const validCloudTones = data.tones.filter(
+          (t) => t && t.id && t.name && t.dataUrl && (t.target === 'promo' || t.target === 'order')
+        );
+        if (validCloudTones.length === 0) return;
+        setCustomRingtones((prev) => {
+          const merged = mergeRingtoneLists(prev, validCloudTones);
+          customRingtonesRef.current = merged;
+          void saveAllRingtonesToIdb(merged);
+          return merged;
+        });
+      },
+      (err) => {
+        console.warn('Ringtone library listener fallback:', err.message);
       }
     );
 
@@ -766,6 +945,9 @@ export default function App() {
 
     return () => {
       unsubSettings();
+      unsubPromoAudio();
+      unsubOrderAudio();
+      unsubRingtoneLibrary();
       unsubCats();
       unsubItems();
       unsubReviews();
@@ -1328,13 +1510,7 @@ export default function App() {
           } else if (action.type === 'settings') {
             if (!canUseCloud || !isCloudStaff) continue;
             const s = action.payload;
-            await withNetworkTimeout(
-              setDoc(doc(db, 'cafe_settings', 'storefront'), {
-                ...s,
-                updatedAt: serverTimestamp(),
-              }),
-              4500
-            );
+            await persistSettingsDocumentsToFirestore(s);
             removeOfflineAction(action.id, action.type);
             syncedCount += 1;
           } else if (action.type === 'deal') {
@@ -3587,6 +3763,10 @@ export default function App() {
 
       if (snap.settings) {
         const s = snap.settings;
+        const promoAudioDataUrl = typeof s.promoAdAudioDataUrl === 'string' ? s.promoAdAudioDataUrl.slice(0, 235000) : '';
+        const promoAudioName = typeof s.promoAdAudioName === 'string' ? s.promoAdAudioName.slice(0, 80) : '';
+        const orderAudioDataUrl = typeof s.orderAlertToneDataUrl === 'string' ? s.orderAlertToneDataUrl.slice(0, 155000) : '';
+        const orderAudioName = typeof s.orderAlertToneName === 'string' ? s.orderAlertToneName.slice(0, 80) : '';
         ops.push((batch) =>
           batch.set(doc(db, 'cafe_settings', 'storefront'), {
             cafeName: (s.cafeName || DEFAULT_SETTINGS.cafeName).slice(0, 80),
@@ -3603,8 +3783,8 @@ export default function App() {
             receiptFooter: (s.receiptFooter || '').slice(0, 200),
             soundAlertsEnabled: Boolean(s.soundAlertsEnabled),
             orderAlertTone: s.orderAlertTone || 'maritime_bell',
-            orderAlertToneDataUrl: typeof s.orderAlertToneDataUrl === 'string' ? s.orderAlertToneDataUrl.slice(0, 155000) : '',
-            orderAlertToneName: typeof s.orderAlertToneName === 'string' ? s.orderAlertToneName.slice(0, 80) : '',
+            orderAlertToneDataUrl: '',
+            orderAlertToneName: orderAudioName,
             logoUrl: typeof s.logoUrl === 'string' ? s.logoUrl.slice(0, 350000) : '',
             todaysOffersTitle: typeof s.todaysOffersTitle === 'string' ? s.todaysOffersTitle.slice(0, 100) : '',
             todaysOffersSubtitle: typeof s.todaysOffersSubtitle === 'string' ? s.todaysOffersSubtitle.slice(0, 160) : '',
@@ -3641,11 +3821,29 @@ export default function App() {
               : {}),
             promoAdSoundEnabled: s.promoAdSoundEnabled !== false,
             promoAdSoundPreset: s.promoAdSoundPreset || 'freshly_groove',
-            promoAdAudioDataUrl: typeof s.promoAdAudioDataUrl === 'string' ? s.promoAdAudioDataUrl.slice(0, 235000) : '',
-            promoAdAudioName: typeof s.promoAdAudioName === 'string' ? s.promoAdAudioName.slice(0, 80) : '',
+            promoAdAudioDataUrl: '',
+            promoAdAudioName: promoAudioName,
             updatedAt: serverTimestamp(),
           })
         );
+        if (promoAudioDataUrl) {
+          ops.push((batch) =>
+            batch.set(doc(db, 'cafe_settings', 'promo_audio'), {
+              audioDataUrl: promoAudioDataUrl,
+              audioName: promoAudioName,
+              updatedAt: serverTimestamp(),
+            })
+          );
+        }
+        if (orderAudioDataUrl) {
+          ops.push((batch) =>
+            batch.set(doc(db, 'cafe_settings', 'order_audio'), {
+              audioDataUrl: orderAudioDataUrl,
+              audioName: orderAudioName,
+              updatedAt: serverTimestamp(),
+            })
+          );
+        }
       }
 
       if (snap.categories) {
@@ -3752,6 +3950,62 @@ export default function App() {
     }
   };
 
+  const persistSettingsDocumentsToFirestore = async (cleanSettings: CafeSettings) => {
+    const storefrontPayload = {
+      ...cleanSettings,
+      promoAdAudioDataUrl: '',
+      orderAlertToneDataUrl: '',
+      updatedAt: serverTimestamp(),
+    };
+    const nextPromoAudio = (cleanSettings.promoAdAudioDataUrl || '').slice(0, 235000);
+    const nextPromoName = (cleanSettings.promoAdAudioName || '').slice(0, 80);
+    const prevPromoAudio = remotePromoAudioRef.current?.dataUrl || '';
+    const nextOrderAudio = (cleanSettings.orderAlertToneDataUrl || '').slice(0, 155000);
+    const nextOrderName = (cleanSettings.orderAlertToneName || '').slice(0, 80);
+    const prevOrderAudio = remoteOrderAudioRef.current?.dataUrl || '';
+
+    const writes: Promise<unknown>[] = [
+      withNetworkTimeout(
+        setDoc(doc(db, 'cafe_settings', 'storefront'), storefrontPayload),
+        12000
+      ),
+    ];
+
+    if (nextPromoAudio || prevPromoAudio) {
+      writes.push(
+        withNetworkTimeout(
+          setDoc(doc(db, 'cafe_settings', 'promo_audio'), {
+            audioDataUrl: nextPromoAudio,
+            audioName: nextPromoName,
+            updatedAt: serverTimestamp(),
+          }),
+          12000
+        )
+      );
+    }
+
+    if (nextOrderAudio || prevOrderAudio) {
+      writes.push(
+        withNetworkTimeout(
+          setDoc(doc(db, 'cafe_settings', 'order_audio'), {
+            audioDataUrl: nextOrderAudio,
+            audioName: nextOrderName,
+            updatedAt: serverTimestamp(),
+          }),
+          12000
+        )
+      );
+    }
+
+    await Promise.all(writes);
+    if (nextPromoAudio || prevPromoAudio) {
+      remotePromoAudioRef.current = { dataUrl: nextPromoAudio, name: nextPromoName };
+    }
+    if (nextOrderAudio || prevOrderAudio) {
+      remoteOrderAudioRef.current = { dataUrl: nextOrderAudio, name: nextOrderName };
+    }
+  };
+
   const handleSaveSettings = async (next: CafeSettings) => {
     const resolvedAlertTone = next.orderAlertTone || 'maritime_bell';
     const resolvedAlertUrl =
@@ -3850,14 +4104,14 @@ export default function App() {
       return;
     }
 
+    savingSettingsRef.current = true;
+    lastLocalSettingsSaveAtRef.current = Date.now();
+    settingsWriteFailedRef.current = false;
     try {
-      await withNetworkTimeout(
-        setDoc(doc(db, 'cafe_settings', 'storefront'), {
-          ...cleanSettings,
-          updatedAt: serverTimestamp(),
-        }),
-        12000
-      );
+      await persistSettingsDocumentsToFirestore(cleanSettings);
+      lastLocalSettingsSaveAtRef.current = Date.now();
+      const nextQ = removeOfflineAction('storefront', 'settings');
+      setPendingSyncCount(nextQ.length);
       await recordAuditLog(
         'SETTINGS_FX_UPDATE',
         'cafe_settings',
@@ -3877,8 +4131,83 @@ export default function App() {
         showToast(t.offlineSyncQueue);
         return;
       }
+      settingsWriteFailedRef.current = true;
       handleFirestoreError(err, OperationType.WRITE, 'cafe_settings/storefront');
+    } finally {
+      savingSettingsRef.current = false;
     }
+  };
+
+  const handleConfirmCustomRingtone = async (
+    tone: { name: string; dataUrl: string; target: 'promo' | 'order' },
+    nextSettings: CafeSettings
+  ) => {
+    const newEntry: SavedCustomRingtone = {
+      id: `ring_${tone.target}_${Date.now()}`,
+      name: (tone.name || 'Custom Ringtone').slice(0, 80),
+      dataUrl: tone.dataUrl.slice(0, tone.target === 'promo' ? 235000 : 155000),
+      target: tone.target,
+      createdAtMs: Date.now(),
+    };
+    const curr = customRingtonesRef.current;
+    const sameTarget = curr.filter((x) => x.target === tone.target && x.dataUrl !== newEntry.dataUrl);
+    const otherTarget = curr.filter((x) => x.target !== tone.target);
+    const nextLibrary = [newEntry, ...sameTarget, ...otherTarget].slice(0, 4);
+
+    customRingtonesRef.current = nextLibrary;
+    setCustomRingtones(nextLibrary);
+    await saveAllRingtonesToIdb(nextLibrary);
+
+    if (!isPureDemo && isCloudStaff && canUseCloud) {
+      withNetworkTimeout(
+        setDoc(doc(db, 'cafe_settings', 'ringtone_library'), {
+          tones: nextLibrary.map((x) => ({
+            id: x.id,
+            name: x.name.slice(0, 80),
+            dataUrl: x.dataUrl.slice(0, 235000),
+            target: x.target,
+            createdAtMs: Number(x.createdAtMs) || Date.now(),
+          })),
+          updatedAt: serverTimestamp(),
+        }),
+        12000
+      ).catch(() => {});
+    }
+
+    await handleSaveSettings(nextSettings);
+  };
+
+  const handleDeleteCustomRingtone = async (
+    id: string,
+    dataUrl: string,
+    target: 'promo' | 'order',
+    nextSettings: CafeSettings
+  ) => {
+    const curr = customRingtonesRef.current;
+    const nextLibrary = curr.filter(
+      (x) => !(x.target === target && (x.id === id || (dataUrl && x.dataUrl === dataUrl)))
+    );
+    customRingtonesRef.current = nextLibrary;
+    setCustomRingtones(nextLibrary);
+    await saveAllRingtonesToIdb(nextLibrary);
+
+    if (!isPureDemo && isCloudStaff && canUseCloud) {
+      withNetworkTimeout(
+        setDoc(doc(db, 'cafe_settings', 'ringtone_library'), {
+          tones: nextLibrary.slice(0, 4).map((x) => ({
+            id: x.id,
+            name: x.name.slice(0, 80),
+            dataUrl: x.dataUrl.slice(0, 235000),
+            target: x.target,
+            createdAtMs: Number(x.createdAtMs) || Date.now(),
+          })),
+          updatedAt: serverTimestamp(),
+        }),
+        12000
+      ).catch(() => {});
+    }
+
+    await handleSaveSettings(nextSettings);
   };
 
   const handleOpenShift = async (openingCashEgp: number, notes: string) => {
@@ -4544,6 +4873,9 @@ export default function App() {
               onChangeLang={setLang}
               onChangeCurrency={setCurrency}
               settings={settings}
+              customRingtones={customRingtones}
+              onConfirmCustomRingtone={handleConfirmCustomRingtone}
+              onDeleteCustomRingtone={handleDeleteCustomRingtone}
               categories={categories}
               items={items}
               orders={orders}

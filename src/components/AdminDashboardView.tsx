@@ -118,6 +118,7 @@ import {
   stopOrderAlertAudio,
   stopPromoAdAudio,
 } from '../utils/audioAndAlerts';
+import { SavedCustomRingtone } from '../utils/ringtoneLibrary';
 import {
   CATEGORY_THUMBNAILS,
   DEFAULT_PROMO_AD,
@@ -636,6 +637,17 @@ interface AdminDashboardViewProps {
   onCreateBackup: (label: string) => Promise<void>;
   onRestoreBackup: (backup: CloudBackup) => Promise<void>;
   onSaveSettings: (next: CafeSettings) => Promise<void>;
+  customRingtones?: SavedCustomRingtone[];
+  onConfirmCustomRingtone?: (
+    tone: { name: string; dataUrl: string; target: 'promo' | 'order' },
+    nextSettings: CafeSettings
+  ) => Promise<void>;
+  onDeleteCustomRingtone?: (
+    id: string,
+    dataUrl: string,
+    target: 'promo' | 'order',
+    nextSettings: CafeSettings
+  ) => Promise<void>;
   onOpenShift: (openingCashEgp: number, notes: string) => Promise<void>;
   onCloseShift: (
     shift: ShiftReport,
@@ -863,6 +875,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   onCreateBackup,
   onRestoreBackup,
   onSaveSettings,
+  customRingtones = [],
+  onConfirmCustomRingtone,
+  onDeleteCustomRingtone,
   onOpenShift,
   onCloseShift,
   onSaveStaffMember,
@@ -986,6 +1001,12 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [uploadingPromoAudio, setUploadingPromoAudio] = useState(false);
   const [promoAudioUrlInput, setPromoAudioUrlInput] = useState('');
   const [promoSoundSavedToast, setPromoSoundSavedToast] = useState(false);
+  const [stagedPromoAudio, setStagedPromoAudio] = useState<{
+    name: string;
+    dataUrl: string;
+    sizeKb: number;
+  } | null>(null);
+  const [confirmingPromoAudio, setConfirmingPromoAudio] = useState(false);
 
   // Backups
   const [backupLabel, setBackupLabel] = useState('');
@@ -1002,6 +1023,12 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [uploadingOrderAudio, setUploadingOrderAudio] = useState(false);
   const [orderToneStatusMsg, setOrderToneStatusMsg] = useState<string | null>(null);
   const [orderToneSavedToast, setOrderToneSavedToast] = useState(false);
+  const [stagedOrderAudio, setStagedOrderAudio] = useState<{
+    name: string;
+    dataUrl: string;
+    sizeKb: number;
+  } | null>(null);
+  const [confirmingOrderAudio, setConfirmingOrderAudio] = useState(false);
 
   useEffect(() => {
     setSettingsDraft(settings);
@@ -1095,14 +1122,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   React.useEffect(() => {
     setLanUrlInput(lanServerUrl || '');
   }, [lanServerUrl]);
-
-  React.useEffect(() => {
-    setSettingsDraft(settings);
-    setFxUsdToEgp(settings.rateEgpPerUsd || 50);
-    setFxEurToEgp(
-      Number(((settings.rateEgpPerUsd || 50) / (settings.rateEurPerUsd || 0.925926)).toFixed(2))
-    );
-  }, [settings]);
 
   React.useEffect(() => {
     if (externalEditingOrder && canEditInvoices) {
@@ -4931,6 +4950,24 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               settingsDraft.promoAdSoundPreset || 'freshly_groove';
             const customPromoAudioUrl = settingsDraft.promoAdAudioDataUrl || '';
             const customPromoAudioName = settingsDraft.promoAdAudioName || '';
+            const savedPromoTones: SavedCustomRingtone[] = (() => {
+              const list = customRingtones.filter((x) => x.target === 'promo');
+              if (customPromoAudioUrl && !list.some((x) => x.dataUrl === customPromoAudioUrl)) {
+                return [
+                  {
+                    id: 'active_custom_promo',
+                    name:
+                      customPromoAudioName ||
+                      (lang === 'ar' ? 'نغمة الهاتف المخصصة' : 'Custom Phone Audio'),
+                    dataUrl: customPromoAudioUrl,
+                    target: 'promo',
+                    createdAtMs: Date.now(),
+                  },
+                  ...list,
+                ];
+              }
+              return list;
+            })();
             const liveDatePreview = new Date().toLocaleDateString(
               lang === 'ar' ? 'ar-EG' : lang === 'fr' ? 'fr-FR' : lang === 'de' ? 'de-DE' : lang === 'ru' ? 'ru-RU' : 'en-US',
               { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }
@@ -5001,26 +5038,25 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               setPromoAdStatusMsg(null);
               try {
                 const encodedUrl = await processPhoneAudioFileToDataUrl(file);
-                if (totalImgBytes + encodedUrl.length > 820000) {
+                if (encodedUrl.length > 235000) {
                   setPromoAdStatusMsg(
                     lang === 'ar'
-                      ? 'مساحة الصور + النغمة تجاوزت الحد السحابي المسموح. احذف صورة إضافية أو اختر مقطعاً أصغر أو رابط صوت.'
-                      : 'Combined ad images and audio exceed cloud document size limit.'
+                      ? 'حجم المقطع الصوتي تجاوز الحد المسموح (235 KB). اختر مقطعاً أقصر أو استخدم رابط صوت.'
+                      : 'Audio file exceeds 235 KB limit. Choose a shorter clip or audio URL.'
                   );
                   return;
                 }
                 const safeName = file.name.slice(0, 80);
-                setPreviewingPromoSound('custom');
+                setStagedPromoAudio({
+                  name: safeName,
+                  dataUrl: encodedUrl,
+                  sizeKb: Math.max(1, Math.round(encodedUrl.length / 1024)),
+                });
+                setPreviewingPromoSound('staged_promo');
                 await startPromoAdAudio({
                   preset: 'custom',
                   customUrl: encodedUrl,
                   loop: false,
-                });
-                await persistPromoAudioChoice({
-                  promoAdSoundEnabled: true,
-                  promoAdSoundPreset: 'custom',
-                  promoAdAudioDataUrl: encodedUrl,
-                  promoAdAudioName: safeName,
                 });
               } catch {
                 setPromoAdStatusMsg(
@@ -5048,18 +5084,61 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 trimmed.split('/').pop()?.split('?')[0]?.slice(0, 80) ||
                 (lang === 'ar' ? 'نغمة خارجية' : 'External Audio');
               setPromoAudioUrlInput('');
-              setPreviewingPromoSound('custom');
+              setStagedPromoAudio({
+                name: urlName,
+                dataUrl: trimmed,
+                sizeKb: 1,
+              });
+              setPreviewingPromoSound('staged_promo');
               await startPromoAdAudio({
                 preset: 'custom',
                 customUrl: trimmed,
                 loop: false,
               });
-              await persistPromoAudioChoice({
+            };
+
+            const confirmStagedPromoAudio = async () => {
+              if (!stagedPromoAudio || confirmingPromoAudio) return;
+              setConfirmingPromoAudio(true);
+              setPromoAdStatusMsg(null);
+              stopPromoAdAudio();
+              setPreviewingPromoSound(null);
+              const nextSettings: CafeSettings = {
+                ...settingsDraft,
+                promoAdEnabled: isAdEnabled,
+                promoAdAutoDate: isAutoDate,
+                promoAdImages: draftPromoImages,
                 promoAdSoundEnabled: true,
                 promoAdSoundPreset: 'custom',
-                promoAdAudioDataUrl: trimmed,
-                promoAdAudioName: urlName,
-              });
+                promoAdAudioDataUrl: stagedPromoAudio.dataUrl,
+                promoAdAudioName: stagedPromoAudio.name,
+              };
+              setSettingsDraft(nextSettings);
+              try {
+                if (onConfirmCustomRingtone) {
+                  await onConfirmCustomRingtone(
+                    {
+                      name: stagedPromoAudio.name,
+                      dataUrl: stagedPromoAudio.dataUrl,
+                      target: 'promo',
+                    },
+                    nextSettings
+                  );
+                } else {
+                  await onSaveSettings(nextSettings);
+                }
+                setStagedPromoAudio(null);
+                setPromoSoundSavedToast(true);
+                setTimeout(() => setPromoSoundSavedToast(false), 3500);
+              } catch {
+                setPromoAdStatusMsg(
+                  lang === 'ar'
+                    ? 'تعذر تأكيد وحفظ النغمة المختارة. حاول مرة أخرى.'
+                    : 'Could not confirm custom audio.'
+                );
+              } finally {
+                setConfirmingPromoAudio(false);
+              }
             };
 
             const movePromoImage = (idx: number, dir: -1 | 1) => {
@@ -5688,107 +5767,139 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       );
                     })}
 
-                    {/* Custom Phone Tone Card shown directly inside the Tones Grid */}
-                    {customPromoAudioUrl && (
-                      <div
-                        className={`rounded-xl border p-3 flex items-center justify-between gap-2 transition-colors ${
-                          activePromoSoundPreset === 'custom'
-                            ? 'bg-emerald-600 border-emerald-700 text-white shadow-xs'
-                            : 'bg-white border-emerald-300 text-[#06283D] hover:border-emerald-500'
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            setPreviewingPromoSound('custom');
-                            await startPromoAdAudio({
-                              preset: 'custom',
-                              customUrl: customPromoAudioUrl,
-                              loop: false,
-                            });
-                            await persistPromoAudioChoice({
-                              promoAdSoundEnabled: true,
-                              promoAdSoundPreset: 'custom',
-                            });
-                          }}
-                          className="flex-1 min-w-0 text-start min-h-[44px] flex flex-col justify-center cursor-pointer"
+                    {/* Saved Custom Phone Tones shown permanently inside the App Tones Grid */}
+                    {savedPromoTones.map((tone) => {
+                      const isCustomActive =
+                        activePromoSoundPreset === 'custom' &&
+                        customPromoAudioUrl === tone.dataUrl;
+                      const previewKey = `custom_${tone.id}`;
+                      const isPlayingCustom = previewingPromoSound === previewKey;
+                      const kbSize = Math.max(1, Math.round(tone.dataUrl.length / 1024));
+                      return (
+                        <div
+                          key={tone.id}
+                          className={`rounded-xl border p-3 flex items-center justify-between gap-2 transition-colors ${
+                            isCustomActive
+                              ? 'bg-emerald-600 border-emerald-700 text-white shadow-xs'
+                              : 'bg-white border-emerald-300 text-[#06283D] hover:border-emerald-500'
+                          }`}
                         >
-                          <span className="text-xs font-extrabold flex items-center gap-1.5">
-                            {activePromoSoundPreset === 'custom' && (
-                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                            )}
-                            <Smartphone className="w-3.5 h-3.5 shrink-0" />
-                            <span className="truncate">
-                              {customPromoAudioName ||
-                                (lang === 'ar' ? 'نغمة الهاتف المخصصة' : 'Custom Phone Audio')}
-                            </span>
-                          </span>
-                          <span
-                            className={`text-[10px] mt-0.5 ${
-                              activePromoSoundPreset === 'custom'
-                                ? 'text-emerald-100'
-                                : 'text-slate-500'
-                            }`}
-                          >
-                            {lang === 'ar'
-                              ? 'نغمتك المخصصة من الهاتف'
-                              : 'Your uploaded phone tone'}
-                            {customPromoAudioUrl.startsWith('data:') &&
-                              ` · ${Math.round(customPromoAudioUrl.length / 1024)} KB`}
-                          </span>
-                        </button>
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleTogglePreviewPromoSound(
-                                'custom',
-                                'custom',
-                                customPromoAudioUrl
-                              )
-                            }
-                            aria-label="Preview custom tone"
-                            className={`min-h-[44px] min-w-[44px] px-2.5 rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer ${
-                              activePromoSoundPreset === 'custom'
-                                ? 'bg-white/20 hover:bg-white/30 text-white'
-                                : 'bg-sky-50 hover:bg-sky-100 text-[#0B4F6C]'
-                            }`}
-                          >
-                            {previewingPromoSound === 'custom' ? (
-                              <PauseCircle className="w-4 h-4" />
-                            ) : (
-                              <PlayCircle className="w-4 h-4" />
-                            )}
-                          </button>
                           <button
                             type="button"
                             onClick={async () => {
-                              stopPromoAdAudio();
-                              setPreviewingPromoSound(null);
+                              setPreviewingPromoSound(previewKey);
+                              await startPromoAdAudio({
+                                preset: 'custom',
+                                customUrl: tone.dataUrl,
+                                loop: false,
+                              });
                               await persistPromoAudioChoice({
-                                promoAdSoundPreset:
-                                  activePromoSoundPreset === 'custom'
-                                    ? 'freshly_groove'
-                                    : activePromoSoundPreset,
-                                promoAdAudioDataUrl: '',
-                                promoAdAudioName: '',
+                                promoAdSoundEnabled: true,
+                                promoAdSoundPreset: 'custom',
+                                promoAdAudioDataUrl: tone.dataUrl,
+                                promoAdAudioName: tone.name,
                               });
                             }}
-                            aria-label="Delete custom tone"
-                            className={`min-h-[44px] min-w-[44px] px-2 rounded-lg text-xs font-bold inline-flex items-center justify-center cursor-pointer ${
-                              activePromoSoundPreset === 'custom'
-                                ? 'bg-white/15 hover:bg-red-500/80 text-white'
-                                : 'bg-red-50 hover:bg-red-100 text-red-700'
-                            }`}
+                            className="flex-1 min-w-0 text-start min-h-[44px] flex flex-col justify-center cursor-pointer"
                           >
-                            <Trash2 className="w-4 h-4" />
+                            <span className="text-xs font-extrabold flex items-center gap-1.5">
+                              {isCustomActive && (
+                                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                              )}
+                              <Smartphone className="w-3.5 h-3.5 shrink-0" />
+                              <span className="truncate">{tone.name}</span>
+                            </span>
+                            <span
+                              className={`text-[10px] mt-0.5 ${
+                                isCustomActive ? 'text-emerald-100' : 'text-slate-500'
+                              }`}
+                            >
+                              {lang === 'ar'
+                                ? 'نغمة مضافة للبرنامج'
+                                : 'Confirmed in app tones'}
+                              {tone.dataUrl.startsWith('data:') && ` · ${kbSize} KB`}
+                            </span>
                           </button>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleTogglePreviewPromoSound(
+                                  previewKey,
+                                  'custom',
+                                  tone.dataUrl
+                                )
+                              }
+                              aria-label="Preview custom tone"
+                              className={`min-h-[44px] min-w-[44px] px-2.5 rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer ${
+                                isCustomActive
+                                  ? 'bg-white/20 hover:bg-white/30 text-white'
+                                  : 'bg-sky-50 hover:bg-sky-100 text-[#0B4F6C]'
+                              }`}
+                            >
+                              {isPlayingCustom ? (
+                                <PauseCircle className="w-4 h-4" />
+                              ) : (
+                                <PlayCircle className="w-4 h-4" />
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                stopPromoAdAudio();
+                                setPreviewingPromoSound(null);
+                                const remaining = savedPromoTones.filter(
+                                  (x) => x.id !== tone.id && x.dataUrl !== tone.dataUrl
+                                );
+                                const nextFallbackUrl = remaining[0]?.dataUrl || '';
+                                const nextFallbackName = remaining[0]?.name || '';
+                                const removingActive = customPromoAudioUrl === tone.dataUrl;
+                                const nextSettings: CafeSettings = {
+                                  ...settingsDraft,
+                                  promoAdEnabled: isAdEnabled,
+                                  promoAdAutoDate: isAutoDate,
+                                  promoAdImages: draftPromoImages,
+                                  promoAdSoundPreset:
+                                    removingActive && activePromoSoundPreset === 'custom'
+                                      ? remaining[0]
+                                        ? 'custom'
+                                        : 'freshly_groove'
+                                      : activePromoSoundPreset,
+                                  promoAdAudioDataUrl: removingActive
+                                    ? nextFallbackUrl
+                                    : customPromoAudioUrl,
+                                  promoAdAudioName: removingActive
+                                    ? nextFallbackName
+                                    : customPromoAudioName,
+                                };
+                                setSettingsDraft(nextSettings);
+                                if (onDeleteCustomRingtone) {
+                                  await onDeleteCustomRingtone(
+                                    tone.id,
+                                    tone.dataUrl,
+                                    'promo',
+                                    nextSettings
+                                  );
+                                } else {
+                                  await onSaveSettings(nextSettings);
+                                }
+                              }}
+                              aria-label="Delete custom tone"
+                              className={`min-h-[44px] min-w-[44px] px-2 rounded-lg text-xs font-bold inline-flex items-center justify-center cursor-pointer ${
+                                isCustomActive
+                                  ? 'bg-white/15 hover:bg-red-500/80 text-white'
+                                  : 'bg-red-50 hover:bg-red-100 text-red-700'
+                              }`}
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
                         </div>
-                      </div>
-                    )}
+                      );
+                    })}
                   </div>
 
-                  {/* Upload Ringtone / Audio Clip directly from Phone */}
+                  {/* Upload Ringtone / Audio Clip directly from Phone with Confirm Step */}
                   <div className="bg-white border border-emerald-200 rounded-xl p-3.5 space-y-3">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                       <div className="space-y-0.5">
@@ -5796,14 +5907,14 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           <Smartphone className="w-4 h-4 text-emerald-700" />
                           <span>
                             {lang === 'ar'
-                              ? 'تغيير النغمة بملف صوتي من هاتفك (MP3 / M4A / WAV)'
-                              : 'Upload Custom Ringtone / Audio from Phone'}
+                              ? 'إضافة نغمة جديدة من هاتفك (MP3 / M4A / WAV)'
+                              : 'Add Custom Ringtone / Audio from Phone'}
                           </span>
                         </div>
                         <p className="text-[11px] text-slate-500">
                           {lang === 'ar'
-                            ? 'يتم حفظها وإظهارها فوراً مع النغمات لتشتغل مباشرة في واجهة الإعلان.'
-                            : 'Automatically saved and shown inside your tones list for instant playback.'}
+                            ? 'اختر الملف الصوتي، استمع له، ثم اضغط "تأكيد وإضافة للنغمات" لتظهر وتبقى دائماً ضمن نغمات البرنامج.'
+                            : 'Choose an audio file, preview it, then press Confirm to save it permanently inside app tones.'}
                         </p>
                       </div>
 
@@ -5828,6 +5939,83 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       </label>
                     </div>
 
+                    {/* Explicit Staged Ringtone Confirmation Card */}
+                    {stagedPromoAudio && (
+                      <div className="rounded-xl border-2 border-emerald-500 bg-emerald-50 p-3.5 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-xs font-extrabold text-emerald-950 flex items-center gap-1.5">
+                              <Music className="w-4 h-4 text-emerald-700 shrink-0" />
+                              <span className="truncate">{stagedPromoAudio.name}</span>
+                            </div>
+                            <div className="text-[11px] text-emerald-800 mt-0.5">
+                              {lang === 'ar'
+                                ? `جاهزة للتأكيد (${stagedPromoAudio.sizeKb} KB) — اضغط تأكيد لحفظها وظهورها ضمن نغمات البرنامج`
+                                : `Ready to confirm (${stagedPromoAudio.sizeKb} KB) — confirm to add permanently to app tones`}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleTogglePreviewPromoSound(
+                                'staged_promo',
+                                'custom',
+                                stagedPromoAudio.dataUrl
+                              )
+                            }
+                            className="min-h-[40px] px-3 rounded-lg bg-white border border-emerald-300 text-emerald-900 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            {previewingPromoSound === 'staged_promo' ? (
+                              <PauseCircle className="w-4 h-4" />
+                            ) : (
+                              <PlayCircle className="w-4 h-4" />
+                            )}
+                            <span>
+                              {previewingPromoSound === 'staged_promo'
+                                ? lang === 'ar'
+                                  ? 'إيقاف'
+                                  : 'Stop'
+                                : lang === 'ar'
+                                  ? 'استماع'
+                                  : 'Preview'}
+                            </span>
+                          </button>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={confirmingPromoAudio}
+                            onClick={confirmStagedPromoAudio}
+                            className="flex-1 min-h-[44px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+                          >
+                            <CheckCircle2 className="w-4 h-4" />
+                            <span>
+                              {confirmingPromoAudio
+                                ? lang === 'ar'
+                                  ? 'جارٍ التأكيد والحفظ...'
+                                  : 'Confirming...'
+                                : lang === 'ar'
+                                  ? 'تأكيد وإضافة للنغمات وتفعيلها'
+                                  : 'Confirm & Add to App Tones'}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={confirmingPromoAudio}
+                            onClick={() => {
+                              stopPromoAdAudio();
+                              setPreviewingPromoSound(null);
+                              setStagedPromoAudio(null);
+                            }}
+                            className="min-h-[44px] px-3.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+                          >
+                            {lang === 'ar' ? 'إلغاء' : 'Cancel'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
                     {/* Optional direct audio URL input */}
                     <div className="flex flex-col sm:flex-row gap-2">
                       <input
@@ -5847,9 +6035,15 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         onClick={handleApplyPromoAudioUrl}
                         className="min-h-[44px] px-4 rounded-xl bg-sky-100 hover:bg-sky-200 text-[#0B4F6C] text-xs font-bold cursor-pointer shrink-0"
                       >
-                        {lang === 'ar' ? 'استخدام الرابط' : 'Use Audio URL'}
+                        {lang === 'ar' ? 'تجهيز الرابط للمعاينة' : 'Preview Audio URL'}
                       </button>
                     </div>
+
+                    {promoAdStatusMsg && (
+                      <div className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                        {promoAdStatusMsg}
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -6697,106 +6891,150 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   );
                 })}
 
-                {/* Custom Phone Order Ringtone Card displayed inside ORDER_ALERT_TONES grid */}
-                {settingsDraft.orderAlertToneDataUrl && (
-                  <div
-                    onClick={async () => {
-                      const nextSettings: CafeSettings = {
-                        ...settingsDraft,
-                        soundAlertsEnabled: true,
-                        orderAlertTone: 'custom',
-                      };
-                      setSettingsDraft(nextSettings);
-                      setActiveOrderAlertTone(
-                        'custom',
-                        nextSettings.orderAlertToneDataUrl || ''
-                      );
-                      previewOrderAlertTone(
-                        'custom',
-                        nextSettings.orderAlertToneDataUrl || ''
-                      );
-                      setOrderToneStatusMsg(null);
-                      await onSaveSettings(nextSettings);
-                      setOrderToneSavedToast(true);
-                      setTimeout(() => setOrderToneSavedToast(false), 3000);
-                    }}
-                    className={`p-3.5 rounded-2xl border-2 transition-all cursor-pointer flex flex-col justify-between gap-3 ${
-                      settingsDraft.orderAlertTone === 'custom'
-                        ? 'border-emerald-600 bg-emerald-50/70 ring-2 ring-emerald-500/25 shadow-sm'
-                        : 'border-emerald-200 bg-white hover:border-emerald-400'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-[#06283D] flex items-center gap-1.5">
-                          <Smartphone className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-                          <span className="truncate">
-                            {settingsDraft.orderAlertToneName ||
-                              (lang === 'ar' ? 'نغمة الهاتف المخصصة' : 'Custom Phone Ringtone')}
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-slate-500 mt-0.5">
-                          {lang === 'ar' ? 'نغمة مخصصة مرفوعة من الهاتف' : 'Custom ringtone from phone'}
-                        </div>
-                      </div>
-                      {settingsDraft.orderAlertTone === 'custom' && (
-                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                      )}
-                    </div>
+                {/* Saved Custom Order Ringtones Cards displayed permanently inside ORDER_ALERT_TONES grid */}
+                {(() => {
+                  const savedOrderTones: SavedCustomRingtone[] = (() => {
+                    const list = customRingtones.filter((x) => x.target === 'order');
+                    if (
+                      settingsDraft.orderAlertToneDataUrl &&
+                      !list.some((x) => x.dataUrl === settingsDraft.orderAlertToneDataUrl)
+                    ) {
+                      return [
+                        {
+                          id: 'active_custom_order',
+                          name:
+                            settingsDraft.orderAlertToneName ||
+                            (lang === 'ar' ? 'نغمة الهاتف المخصصة' : 'Custom Phone Ringtone'),
+                          dataUrl: settingsDraft.orderAlertToneDataUrl,
+                          target: 'order',
+                          createdAtMs: Date.now(),
+                        },
+                        ...list,
+                      ];
+                    }
+                    return list;
+                  })();
 
-                    <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-emerald-100">
-                      <span className="text-[10px] font-semibold text-emerald-700">
-                        {settingsDraft.orderAlertTone === 'custom'
-                          ? lang === 'ar'
-                            ? 'النغمة المختارة'
-                            : 'Active Ringtone'
-                          : lang === 'ar'
-                            ? 'اضغط للاختيار'
-                            : 'Tap to select'}
-                      </span>
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            previewOrderAlertTone(
-                              'custom',
-                              settingsDraft.orderAlertToneDataUrl || ''
-                            );
-                          }}
-                          className="inline-flex items-center gap-1 min-h-[36px] px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-[#0B4F6C] text-[11px] font-semibold cursor-pointer"
-                        >
-                          <Volume2 className="w-3.5 h-3.5" />
-                          <span>{lang === 'ar' ? 'تجربة' : 'Preview'}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={async (e) => {
-                            e.stopPropagation();
-                            stopOrderAlertAudio();
-                            const fallbackTone: OrderAlertTone =
-                              settingsDraft.orderAlertTone === 'custom'
-                                ? 'maritime_bell'
-                                : settingsDraft.orderAlertTone || 'maritime_bell';
-                            const nextSettings: CafeSettings = {
-                              ...settingsDraft,
-                              orderAlertTone: fallbackTone,
-                              orderAlertToneDataUrl: '',
-                              orderAlertToneName: '',
-                            };
-                            setSettingsDraft(nextSettings);
-                            setActiveOrderAlertTone(fallbackTone, '');
-                            await onSaveSettings(nextSettings);
-                          }}
-                          aria-label="Delete custom order tone"
-                          className="inline-flex items-center justify-center min-h-[36px] min-w-[36px] px-2 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                  return savedOrderTones.map((tone) => {
+                    const isCustomOrderActive =
+                      settingsDraft.orderAlertTone === 'custom' &&
+                      settingsDraft.orderAlertToneDataUrl === tone.dataUrl;
+                    return (
+                      <div
+                        key={tone.id}
+                        onClick={async () => {
+                          const nextSettings: CafeSettings = {
+                            ...settingsDraft,
+                            soundAlertsEnabled: true,
+                            orderAlertTone: 'custom',
+                            orderAlertToneDataUrl: tone.dataUrl,
+                            orderAlertToneName: tone.name,
+                          };
+                          setSettingsDraft(nextSettings);
+                          setActiveOrderAlertTone('custom', tone.dataUrl);
+                          previewOrderAlertTone('custom', tone.dataUrl);
+                          setOrderToneStatusMsg(null);
+                          await onSaveSettings(nextSettings);
+                          setOrderToneSavedToast(true);
+                          setTimeout(() => setOrderToneSavedToast(false), 3000);
+                        }}
+                        className={`p-3.5 rounded-2xl border-2 transition-all cursor-pointer flex flex-col justify-between gap-3 ${
+                          isCustomOrderActive
+                            ? 'border-emerald-600 bg-emerald-50/70 ring-2 ring-emerald-500/25 shadow-sm'
+                            : 'border-emerald-200 bg-white hover:border-emerald-400'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-[#06283D] flex items-center gap-1.5">
+                              <Smartphone className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                              <span className="truncate">{tone.name}</span>
+                            </div>
+                            <div className="text-[11px] text-slate-500 mt-0.5">
+                              {lang === 'ar'
+                                ? 'نغمة مضافة للبرنامج'
+                                : 'Confirmed phone ringtone'}
+                            </div>
+                          </div>
+                          {isCustomOrderActive && (
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                          )}
+                        </div>
+
+                        <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-emerald-100">
+                          <span className="text-[10px] font-semibold text-emerald-700">
+                            {isCustomOrderActive
+                              ? lang === 'ar'
+                                ? 'النغمة المختارة'
+                                : 'Active Ringtone'
+                              : lang === 'ar'
+                                ? 'اضغط للاختيار'
+                                : 'Tap to select'}
+                          </span>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                previewOrderAlertTone('custom', tone.dataUrl);
+                              }}
+                              className="inline-flex items-center gap-1 min-h-[36px] px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-[#0B4F6C] text-[11px] font-semibold cursor-pointer"
+                            >
+                              <Volume2 className="w-3.5 h-3.5" />
+                              <span>{lang === 'ar' ? 'تجربة' : 'Preview'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async (e) => {
+                                e.stopPropagation();
+                                stopOrderAlertAudio();
+                                const remaining = savedOrderTones.filter(
+                                  (x) => x.id !== tone.id && x.dataUrl !== tone.dataUrl
+                                );
+                                const removingActive =
+                                  settingsDraft.orderAlertToneDataUrl === tone.dataUrl;
+                                const fallbackTone: OrderAlertTone =
+                                  removingActive && settingsDraft.orderAlertTone === 'custom'
+                                    ? remaining[0]
+                                      ? 'custom'
+                                      : 'maritime_bell'
+                                    : settingsDraft.orderAlertTone || 'maritime_bell';
+                                const nextUrl = removingActive
+                                  ? remaining[0]?.dataUrl || ''
+                                  : settingsDraft.orderAlertToneDataUrl || '';
+                                const nextName = removingActive
+                                  ? remaining[0]?.name || ''
+                                  : settingsDraft.orderAlertToneName || '';
+                                const nextSettings: CafeSettings = {
+                                  ...settingsDraft,
+                                  orderAlertTone: fallbackTone,
+                                  orderAlertToneDataUrl: nextUrl,
+                                  orderAlertToneName: nextName,
+                                };
+                                setSettingsDraft(nextSettings);
+                                setActiveOrderAlertTone(fallbackTone, nextUrl);
+                                if (onDeleteCustomRingtone) {
+                                  await onDeleteCustomRingtone(
+                                    tone.id,
+                                    tone.dataUrl,
+                                    'order',
+                                    nextSettings
+                                  );
+                                } else {
+                                  await onSaveSettings(nextSettings);
+                                }
+                              }}
+                              aria-label="Delete custom order tone"
+                              className="inline-flex items-center justify-center min-h-[36px] min-w-[36px] px-2 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                  </div>
-                )}
+                    );
+                  });
+                })()}
 
                 {/* Add Phone Ringtone Card directly inside Order Alert Tones Grid */}
                 <label className="p-3.5 rounded-2xl border-2 border-dashed border-emerald-300 bg-emerald-50/50 hover:bg-emerald-50 transition-all cursor-pointer flex flex-col items-center justify-center text-center gap-2 min-h-[108px]">
@@ -6812,8 +7050,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   </span>
                   <span className="text-[10px] text-slate-500">
                     {lang === 'ar'
-                      ? 'تظهر مع النغمات وتُفعّل فوراً'
-                      : 'Appears in tones grid & activates immediately'}
+                      ? 'اختر الملف ثم اضغط تأكيد لإضافته للنغمات'
+                      : 'Choose file then confirm to add permanently'}
                   </span>
                   <input
                     type="file"
@@ -6828,36 +7066,23 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       setOrderToneStatusMsg(null);
                       try {
                         const encoded = await processPhoneAudioFileToDataUrl(file, {
-                          maxBytes: 145000,
+                          maxBytes: 150000,
                           maxSec: 6,
                         });
-                        const promoAudioBytes =
-                          (settingsDraft.promoAdAudioDataUrl || '').length;
-                        const promoImgBytes = getPromoAdImages(settingsDraft).reduce(
-                          (s, img) => s + img.length,
-                          0
-                        );
-                        if (promoAudioBytes + promoImgBytes + encoded.length > 880000) {
+                        if (encoded.length > 155000) {
                           setOrderToneStatusMsg(
                             lang === 'ar'
-                              ? 'حجم الصور والنغمات مجتمعة تجاوز الحد السحابي المسموح. احذف صورة من الإعلان أو اختر مقطعاً أقصر.'
-                              : 'Combined media exceeded cloud document limit.'
+                              ? 'حجم نغمة الطلبات تجاوز الحد المسموح (155 KB). اختر مقطعاً أقصر.'
+                              : 'Order alert audio exceeded 155 KB limit.'
                           );
                           return;
                         }
-                        const nextSettings: CafeSettings = {
-                          ...settingsDraft,
-                          soundAlertsEnabled: true,
-                          orderAlertTone: 'custom',
-                          orderAlertToneDataUrl: encoded,
-                          orderAlertToneName: file.name.slice(0, 80),
-                        };
-                        setSettingsDraft(nextSettings);
-                        setActiveOrderAlertTone('custom', encoded);
+                        setStagedOrderAudio({
+                          name: file.name.slice(0, 80),
+                          dataUrl: encoded,
+                          sizeKb: Math.max(1, Math.round(encoded.length / 1024)),
+                        });
                         previewOrderAlertTone('custom', encoded);
-                        await onSaveSettings(nextSettings);
-                        setOrderToneSavedToast(true);
-                        setTimeout(() => setOrderToneSavedToast(false), 3000);
                       } catch {
                         setOrderToneStatusMsg(
                           lang === 'ar'
@@ -6872,6 +7097,102 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   />
                 </label>
               </div>
+
+              {/* Staged Order Ringtone Confirmation Card */}
+              {stagedOrderAudio && (
+                <div className="rounded-2xl border-2 border-emerald-500 bg-emerald-50 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-xs font-extrabold text-emerald-950 flex items-center gap-1.5">
+                        <Music className="w-4 h-4 text-emerald-700 shrink-0" />
+                        <span className="truncate">{stagedOrderAudio.name}</span>
+                      </div>
+                      <div className="text-[11px] text-emerald-800 mt-0.5">
+                        {lang === 'ar'
+                          ? `نغمة الطلبات جاهزة للتأكيد (${stagedOrderAudio.sizeKb} KB)`
+                          : `Order ringtone ready (${stagedOrderAudio.sizeKb} KB)`}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => previewOrderAlertTone('custom', stagedOrderAudio.dataUrl)}
+                      className="min-h-[40px] px-3 rounded-lg bg-white border border-emerald-300 text-emerald-900 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Volume2 className="w-4 h-4" />
+                      <span>{lang === 'ar' ? 'تجربة' : 'Preview'}</span>
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={confirmingOrderAudio}
+                      onClick={async () => {
+                        if (!stagedOrderAudio || confirmingOrderAudio) return;
+                        setConfirmingOrderAudio(true);
+                        setOrderToneStatusMsg(null);
+                        stopOrderAlertAudio();
+                        const nextSettings: CafeSettings = {
+                          ...settingsDraft,
+                          soundAlertsEnabled: true,
+                          orderAlertTone: 'custom',
+                          orderAlertToneDataUrl: stagedOrderAudio.dataUrl,
+                          orderAlertToneName: stagedOrderAudio.name,
+                        };
+                        setSettingsDraft(nextSettings);
+                        setActiveOrderAlertTone('custom', stagedOrderAudio.dataUrl);
+                        try {
+                          if (onConfirmCustomRingtone) {
+                            await onConfirmCustomRingtone(
+                              {
+                                name: stagedOrderAudio.name,
+                                dataUrl: stagedOrderAudio.dataUrl,
+                                target: 'order',
+                              },
+                              nextSettings
+                            );
+                          } else {
+                            await onSaveSettings(nextSettings);
+                          }
+                          setStagedOrderAudio(null);
+                          setOrderToneSavedToast(true);
+                          setTimeout(() => setOrderToneSavedToast(false), 3500);
+                        } catch {
+                          setOrderToneStatusMsg(
+                            lang === 'ar'
+                              ? 'تعذر تأكيد وحفظ النغمة. حاول مرة أخرى.'
+                              : 'Could not confirm ringtone.'
+                          );
+                        } finally {
+                          setConfirmingOrderAudio(false);
+                        }
+                      }}
+                      className="flex-1 min-h-[44px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>
+                        {confirmingOrderAudio
+                          ? lang === 'ar'
+                            ? 'جارٍ التأكيد والحفظ...'
+                            : 'Confirming...'
+                          : lang === 'ar'
+                            ? 'تأكيد وإضافة لنغمات الطلبات وتفعيلها'
+                            : 'Confirm & Add to Order Tones'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={confirmingOrderAudio}
+                      onClick={() => {
+                        stopOrderAlertAudio();
+                        setStagedOrderAudio(null);
+                      }}
+                      className="min-h-[44px] px-3.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+                    >
+                      {lang === 'ar' ? 'إلغاء' : 'Cancel'}
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <div className="p-3.5 rounded-xl bg-white border border-sky-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-1 text-xs text-slate-600">

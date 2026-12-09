@@ -176,7 +176,30 @@ export interface OfflineDomainSnapshot {
 export function saveOfflineSnapshot(snapshot: OfflineDomainSnapshot): void {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return;
-    window.localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(snapshot));
+    const json = JSON.stringify(snapshot);
+    if (json.length <= 2200000) {
+      window.localStorage.setItem(SNAPSHOT_KEY, json);
+      return;
+    }
+    // Keep lightweight snapshot under 2MB so freshly_offline_sync_queue_v1 never loses quota
+    const leanSnapshot: OfflineDomainSnapshot = {
+      ...snapshot,
+      orders: snapshot.orders?.slice(0, 120),
+      expenses: snapshot.expenses?.slice(0, 120),
+      custodyRecords: snapshot.custodyRecords?.slice(0, 80),
+      settings: snapshot.settings
+        ? {
+            ...snapshot.settings,
+            promoAdImages: snapshot.settings.promoAdImages?.map((u) =>
+              u.startsWith('data:') && u.length > 90000 ? '' : u
+            ).filter(Boolean),
+          }
+        : undefined,
+    };
+    const leanJson = JSON.stringify(leanSnapshot);
+    if (leanJson.length <= 2800000) {
+      window.localStorage.setItem(SNAPSHOT_KEY, leanJson);
+    }
   } catch {
     // Ignore storage quota issues gracefully
   }

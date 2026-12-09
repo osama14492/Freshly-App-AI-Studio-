@@ -158,6 +158,36 @@ service cloud.firestore {
       && data.updatedAt is timestamp;
     }
 
+    function isValidCafeAudioDoc(data) {
+      return data.keys().hasAll(['audioDataUrl', 'audioName', 'updatedAt'])
+      && data.keys().hasOnly(['audioDataUrl', 'audioName', 'updatedAt'])
+      && data.audioDataUrl is string && data.audioDataUrl.size() <= 240000
+      && data.audioName is string && data.audioName.size() <= 80
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidRingtoneEntry(item) {
+      return item is map
+      && item.keys().hasAll(['id', 'name', 'dataUrl', 'target', 'createdAtMs'])
+      && item.keys().hasOnly(['id', 'name', 'dataUrl', 'target', 'createdAtMs'])
+      && isValidId(item.id)
+      && item.name is string && item.name.size() >= 1 && item.name.size() <= 80
+      && item.dataUrl is string && item.dataUrl.size() >= 1 && item.dataUrl.size() <= 240000
+      && item.target in ['promo', 'order']
+      && item.createdAtMs is number && item.createdAtMs >= 0;
+    }
+
+    function isValidRingtoneLibraryDoc(data) {
+      return data.keys().hasAll(['tones', 'updatedAt'])
+      && data.keys().hasOnly(['tones', 'updatedAt'])
+      && data.tones is list && data.tones.size() <= 4
+      && (data.tones.size() < 1 || isValidRingtoneEntry(data.tones[0]))
+      && (data.tones.size() < 2 || isValidRingtoneEntry(data.tones[1]))
+      && (data.tones.size() < 3 || isValidRingtoneEntry(data.tones[2]))
+      && (data.tones.size() < 4 || isValidRingtoneEntry(data.tones[3]))
+      && data.updatedAt is timestamp;
+    }
+
     function isValidMenuCategory(data) {
       return data.keys().hasAll([
         'slug', 'iconName', 'sortOrder', 'nameAr', 'nameEn', 'nameFr', 'nameDe', 'nameRu'
@@ -450,19 +480,49 @@ service cloud.firestore {
     match /cafe_settings/{settingId} {
       allow get: if isValidId(settingId);
       allow list: if isAdmin() || hasPerm('settings');
-      allow create: if (isAdmin() || hasPerm('settings')) && isValidId(settingId) && isValidCafeSettings(incoming()) && incoming().updatedAt == request.time;
-      allow update: if isValidId(settingId) && isValidCafeSettings(incoming()) && incoming().updatedAt == request.time && (
-        isAdmin() ||
-        hasPerm('settings') ||
-        (hasPerm('deals') && incoming().diff(existing()).affectedKeys().hasOnly([
-          'todaysOffersTitle', 'todaysOffersSubtitle',
-          'promoAdEnabled', 'promoAdAutoDate', 'promoAdCategoryId',
-          'promoAdTitleAr', 'promoAdTitleEn', 'promoAdTitleFr', 'promoAdTitleDe', 'promoAdTitleRu',
-          'promoAdDescAr', 'promoAdDescEn', 'promoAdDescFr', 'promoAdDescDe', 'promoAdDescRu',
-          'promoAdImages',
-          'promoAdSoundEnabled', 'promoAdSoundPreset', 'promoAdAudioDataUrl', 'promoAdAudioName',
-          'updatedAt'
-        ]))
+      allow create: if isValidId(settingId) && incoming().updatedAt == request.time && (
+        (
+          settingId == 'ringtone_library'
+          && isValidRingtoneLibraryDoc(incoming())
+          && (isAdmin() || hasPerm('settings') || hasPerm('deals'))
+        ) || (
+          settingId in ['promo_audio', 'order_audio']
+          && isValidCafeAudioDoc(incoming())
+          && (isAdmin() || hasPerm('settings') || (settingId == 'promo_audio' && hasPerm('deals')))
+        ) || (
+          settingId == 'storefront'
+          && (isAdmin() || hasPerm('settings'))
+          && isValidCafeSettings(incoming())
+        )
+      );
+      allow update: if isValidId(settingId) && incoming().updatedAt == request.time && (
+        (
+          settingId == 'ringtone_library'
+          && isValidRingtoneLibraryDoc(incoming())
+          && incoming().diff(existing()).affectedKeys().hasOnly(['tones', 'updatedAt'])
+          && (isAdmin() || hasPerm('settings') || hasPerm('deals'))
+        ) || (
+          settingId in ['promo_audio', 'order_audio']
+          && isValidCafeAudioDoc(incoming())
+          && incoming().diff(existing()).affectedKeys().hasOnly(['audioDataUrl', 'audioName', 'updatedAt'])
+          && (isAdmin() || hasPerm('settings') || (settingId == 'promo_audio' && hasPerm('deals')))
+        ) || (
+          settingId == 'storefront'
+          && isValidCafeSettings(incoming())
+          && (
+            isAdmin() ||
+            hasPerm('settings') ||
+            (hasPerm('deals') && incoming().diff(existing()).affectedKeys().hasOnly([
+              'todaysOffersTitle', 'todaysOffersSubtitle',
+              'promoAdEnabled', 'promoAdAutoDate', 'promoAdCategoryId',
+              'promoAdTitleAr', 'promoAdTitleEn', 'promoAdTitleFr', 'promoAdTitleDe', 'promoAdTitleRu',
+              'promoAdDescAr', 'promoAdDescEn', 'promoAdDescFr', 'promoAdDescDe', 'promoAdDescRu',
+              'promoAdImages',
+              'promoAdSoundEnabled', 'promoAdSoundPreset', 'promoAdAudioDataUrl', 'promoAdAudioName',
+              'updatedAt'
+            ]))
+          )
+        )
       );
       allow delete: if (isAdmin() || hasPerm('settings')) && isValidId(settingId);
     }

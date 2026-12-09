@@ -70,6 +70,27 @@
         "updatedAt"
       ]
     },
+    "CafeAudioDoc": {
+      "title": "CafeAudioDoc",
+      "description": "Isolated custom phone ringtone / ad audio document stored separately from storefront settings to prevent 1 MiB document size overflows.",
+      "type": "object",
+      "properties": {
+        "audioDataUrl": { "type": "string", "maxLength": 240000 },
+        "audioName": { "type": "string", "maxLength": 80 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["audioDataUrl", "audioName", "updatedAt"]
+    },
+    "RingtoneLibraryDoc": {
+      "title": "RingtoneLibraryDoc",
+      "description": "Saved custom phone ringtones library for promo ad and order alert tones.",
+      "type": "object",
+      "properties": {
+        "tones": { "type": "array", "description": "Up to 4 confirmed custom phone ringtones." },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tones", "updatedAt"]
+    },
     "MenuCategory": {
       "title": "MenuCategory",
       "description": "Localized cafe menu section.",
@@ -396,7 +417,7 @@
   "firestore": {
     "/cafe_settings/{settingId}": {
       "schema": { "$ref": "#/entities/CafeSettings" },
-      "description": "Storefront configuration and multi-currency exchange rates."
+      "description": "Storefront configuration ('storefront'), isolated custom audio blobs ('promo_audio', 'order_audio'), and saved custom ringtones ('ringtone_library')."
     },
     "/menu_categories/{categoryId}": {
       "schema": { "$ref": "#/entities/MenuCategory" },
