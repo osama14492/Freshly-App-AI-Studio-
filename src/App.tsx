@@ -4030,6 +4030,7 @@ export default function App() {
       thermalWidth: next.thermalWidth || '80mm',
       receiptFooter: (next.receiptFooter || '').slice(0, 200),
       soundAlertsEnabled: Boolean(next.soundAlertsEnabled),
+      showContactDetails: next.showContactDetails !== false,
       orderAlertTone: resolvedAlertTone,
       orderAlertToneDataUrl: resolvedAlertUrl,
       orderAlertToneName:
@@ -5031,6 +5032,7 @@ export default function App() {
               lang={lang}
               tickets={tickets}
               isAdmin={isOwnerOrManager}
+              showContactDetails={settings.showContactDetails !== false}
               onSubmitTicket={handleSubmitTicket}
               onResolveTicket={handleResolveTicket}
             />

@@ -1165,36 +1165,38 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
       <footer className="max-w-7xl mx-auto px-4 sm:px-6 mt-10">
         <div className={`bg-white border ${theme.surfaceBorderClass} rounded-2xl p-5 sm:p-7 space-y-6 shadow-xs`}>
           {/* Contact Information Row */}
-          <div className={`flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b ${theme.surfaceBorderClass}`}>
-            <div>
-              <h2 className={`text-base sm:text-lg font-extrabold ${theme.primaryTextClass}`}>
-                {t.contactSectionTitle}
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                {settings.cafeName}
-              </p>
-            </div>
+          {settings.showContactDetails !== false && (
+            <div className={`flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b ${theme.surfaceBorderClass}`}>
+              <div>
+                <h2 className={`text-base sm:text-lg font-extrabold ${theme.primaryTextClass}`}>
+                  {t.contactSectionTitle}
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {settings.cafeName}
+                </p>
+              </div>
 
-            <div className="flex flex-wrap items-center gap-3">
-              <a
-                href="mailto:okamel441@gmail.com"
-                className={`min-h-[44px] px-4 rounded-xl border ${theme.surfaceBorderClass} ${theme.surfaceSoftBgClass} ${theme.primaryTextClass} text-xs sm:text-sm font-semibold inline-flex items-center gap-2 hover:opacity-85 transition-opacity`}
-              >
-                <Mail className="w-4 h-4 shrink-0" style={{ color: theme.secondaryHex }} />
-                <span className="text-slate-500 font-normal">{t.contactEmailLabel}:</span>
-                <span dir="ltr" className="font-mono-tabular">okamel441@gmail.com</span>
-              </a>
+              <div className="flex flex-wrap items-center gap-3">
+                <a
+                  href="mailto:okamel441@gmail.com"
+                  className={`min-h-[44px] px-4 rounded-xl border ${theme.surfaceBorderClass} ${theme.surfaceSoftBgClass} ${theme.primaryTextClass} text-xs sm:text-sm font-semibold inline-flex items-center gap-2 hover:opacity-85 transition-opacity`}
+                >
+                  <Mail className="w-4 h-4 shrink-0" style={{ color: theme.secondaryHex }} />
+                  <span className="text-slate-500 font-normal">{t.contactEmailLabel}:</span>
+                  <span dir="ltr" className="font-mono-tabular">okamel441@gmail.com</span>
+                </a>
 
-              <a
-                href="tel:+201119843222"
-                className={`min-h-[44px] px-4 rounded-xl border ${theme.surfaceBorderClass} ${theme.surfaceSoftBgClass} ${theme.primaryTextClass} text-xs sm:text-sm font-semibold inline-flex items-center gap-2 hover:opacity-85 transition-opacity`}
-              >
-                <Phone className="w-4 h-4 shrink-0" style={{ color: theme.secondaryHex }} />
-                <span className="text-slate-500 font-normal">{t.contactPhoneLabel}:</span>
-                <span dir="ltr" className="font-mono-tabular">+201119843222</span>
-              </a>
+                <a
+                  href="tel:+201119843222"
+                  className={`min-h-[44px] px-4 rounded-xl border ${theme.surfaceBorderClass} ${theme.surfaceSoftBgClass} ${theme.primaryTextClass} text-xs sm:text-sm font-semibold inline-flex items-center gap-2 hover:opacity-85 transition-opacity`}
+                >
+                  <Phone className="w-4 h-4 shrink-0" style={{ color: theme.secondaryHex }} />
+                  <span className="text-slate-500 font-normal">{t.contactPhoneLabel}:</span>
+                  <span dir="ltr" className="font-mono-tabular">+201119843222</span>
+                </a>
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Refund & Exchange Policy */}
           <div className="space-y-4">

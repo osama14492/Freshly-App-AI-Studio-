@@ -55,6 +55,7 @@ export interface CafeSettings {
   thermalWidth: '58mm' | '80mm';
   receiptFooter: string;
   soundAlertsEnabled: boolean;
+  showContactDetails?: boolean;
   orderAlertTone?: OrderAlertTone;
   orderAlertToneDataUrl?: string;
   orderAlertToneName?: string;

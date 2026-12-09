@@ -1020,6 +1020,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   );
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsSavedMsg, setSettingsSavedMsg] = useState(false);
+  const [togglingContactVisibility, setTogglingContactVisibility] = useState(false);
+  const [contactVisibilityMsg, setContactVisibilityMsg] = useState<string | null>(null);
   const [uploadingOrderAudio, setUploadingOrderAudio] = useState(false);
   const [orderToneStatusMsg, setOrderToneStatusMsg] = useState<string | null>(null);
   const [orderToneSavedToast, setOrderToneSavedToast] = useState(false);
@@ -5873,15 +5875,23 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                                     : customPromoAudioName,
                                 };
                                 setSettingsDraft(nextSettings);
-                                if (onDeleteCustomRingtone) {
-                                  await onDeleteCustomRingtone(
-                                    tone.id,
-                                    tone.dataUrl,
-                                    'promo',
-                                    nextSettings
+                                try {
+                                  if (onDeleteCustomRingtone) {
+                                    await onDeleteCustomRingtone(
+                                      tone.id,
+                                      tone.dataUrl,
+                                      'promo',
+                                      nextSettings
+                                    );
+                                  } else {
+                                    await onSaveSettings(nextSettings);
+                                  }
+                                } catch {
+                                  setPromoAdStatusMsg(
+                                    lang === 'ar'
+                                      ? 'تعذر حذف النغمة من السحابة حالياً. تم تحديث القائمة محلياً.'
+                                      : 'Could not sync ringtone removal right now.'
                                   );
-                                } else {
-                                  await onSaveSettings(nextSettings);
                                 }
                               }}
                               aria-label="Delete custom tone"
@@ -6642,6 +6652,84 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               </div>
             )}
 
+            {/* Storefront Contact Details Visibility Toggle */}
+            <div className="p-4 rounded-2xl bg-[#F4FAFC] border border-sky-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="text-xs font-bold text-[#06283D] flex items-center gap-1.5 flex-wrap">
+                  {settingsDraft.showContactDetails !== false ? (
+                    <Eye className="w-4 h-4 text-emerald-600 shrink-0" />
+                  ) : (
+                    <EyeOff className="w-4 h-4 text-slate-500 shrink-0" />
+                  )}
+                  <span>
+                    {lang === 'ar'
+                      ? 'إظهار أو إخفاء بيانات التواصل في المنيو والدعم'
+                      : 'Storefront & Support Contact Details Visibility'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-600">
+                  {lang === 'ar'
+                    ? 'البريد الإلكتروني (okamel441@gmail.com) ورقم الهاتف (+201119843222) مع بقاء سياسة الاستبدال والاسترجاع ظاهرة دائماً.'
+                    : 'Controls visibility of email (okamel441@gmail.com) and phone (+201119843222) while keeping the return policy visible.'}
+                </p>
+                {contactVisibilityMsg && (
+                  <p className="text-[11px] font-semibold text-emerald-700">{contactVisibilityMsg}</p>
+                )}
+              </div>
+              <button
+                type="button"
+                disabled={togglingContactVisibility}
+                onClick={async () => {
+                  const nextVisible = settingsDraft.showContactDetails === false;
+                  const nextSettings: CafeSettings = {
+                    ...settingsDraft,
+                    showContactDetails: nextVisible,
+                  };
+                  setSettingsDraft(nextSettings);
+                  setTogglingContactVisibility(true);
+                  setContactVisibilityMsg(null);
+                  try {
+                    await onSaveSettings(nextSettings);
+                    setContactVisibilityMsg(
+                      nextVisible
+                        ? lang === 'ar'
+                          ? 'تم إظهار بيانات التواصل في المنيو والدعم.'
+                          : 'Contact details are now visible.'
+                        : lang === 'ar'
+                          ? 'تم إخفاء بيانات التواصل عن العملاء.'
+                          : 'Contact details are now hidden.'
+                    );
+                    setTimeout(() => setContactVisibilityMsg(null), 3500);
+                  } catch {
+                    setContactVisibilityMsg(
+                      lang === 'ar'
+                        ? 'تعذر حفظ تغيير الظهور الآن. تحقق من الاتصال وحاول مجدداً.'
+                        : 'Could not update visibility right now.'
+                    );
+                  } finally {
+                    setTogglingContactVisibility(false);
+                  }
+                }}
+                className={`min-h-[44px] px-4 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-2 border transition-colors cursor-pointer shrink-0 disabled:opacity-60 ${
+                  settingsDraft.showContactDetails !== false
+                    ? 'bg-emerald-600 border-emerald-700 text-white hover:bg-emerald-700'
+                    : 'bg-slate-200 border-slate-300 text-slate-800 hover:bg-slate-300'
+                }`}
+              >
+                {settingsDraft.showContactDetails !== false ? (
+                  <>
+                    <Eye className="w-4 h-4 shrink-0" />
+                    <span>{lang === 'ar' ? 'بيانات التواصل ظاهرة (اضغط للإخفاء)' : 'Visible · Click to Hide'}</span>
+                  </>
+                ) : (
+                  <>
+                    <EyeOff className="w-4 h-4 shrink-0" />
+                    <span>{lang === 'ar' ? 'بيانات التواصل مخفية (اضغط للإظهار)' : 'Hidden · Click to Show'}</span>
+                  </>
+                )}
+              </button>
+            </div>
+
             {/* Exchange Rates & Taxes */}
             <div>
               <div className="text-xs font-semibold text-[#06283D] mb-2.5">{t.exchangeRatesLabel}</div>
@@ -6803,7 +6891,16 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         soundAlertsEnabled: e.target.checked,
                       };
                       setSettingsDraft(nextSettings);
-                      await onSaveSettings(nextSettings);
+                      setOrderToneStatusMsg(null);
+                      try {
+                        await onSaveSettings(nextSettings);
+                      } catch {
+                        setOrderToneStatusMsg(
+                          lang === 'ar'
+                            ? 'تعذر حفظ حالة التنبيه الصوتي. تأكد من الاتصال وحاول مجدداً.'
+                            : 'Could not save alert toggle.'
+                        );
+                      }
                     }}
                     className="w-4 h-4 accent-[#0284C7]"
                   />
@@ -6843,9 +6940,17 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           nextSettings.orderAlertToneDataUrl || ''
                         );
                         setOrderToneStatusMsg(null);
-                        await onSaveSettings(nextSettings);
-                        setOrderToneSavedToast(true);
-                        setTimeout(() => setOrderToneSavedToast(false), 3000);
+                        try {
+                          await onSaveSettings(nextSettings);
+                          setOrderToneSavedToast(true);
+                          setTimeout(() => setOrderToneSavedToast(false), 3000);
+                        } catch {
+                          setOrderToneStatusMsg(
+                            lang === 'ar'
+                              ? 'تعذر حفظ النغمة المختارة. تأكد من الاتصال وحاول مجدداً.'
+                              : 'Could not save selected ringtone.'
+                          );
+                        }
                       }}
                       className={`p-3.5 rounded-2xl border-2 transition-all cursor-pointer flex flex-col justify-between gap-3 ${
                         isSelected
@@ -6934,9 +7039,17 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           setActiveOrderAlertTone('custom', tone.dataUrl);
                           previewOrderAlertTone('custom', tone.dataUrl);
                           setOrderToneStatusMsg(null);
-                          await onSaveSettings(nextSettings);
-                          setOrderToneSavedToast(true);
-                          setTimeout(() => setOrderToneSavedToast(false), 3000);
+                          try {
+                            await onSaveSettings(nextSettings);
+                            setOrderToneSavedToast(true);
+                            setTimeout(() => setOrderToneSavedToast(false), 3000);
+                          } catch {
+                            setOrderToneStatusMsg(
+                              lang === 'ar'
+                                ? 'تعذر حفظ النغمة المختارة. تأكد من الاتصال وحاول مجدداً.'
+                                : 'Could not save selected ringtone.'
+                            );
+                          }
                         }}
                         className={`p-3.5 rounded-2xl border-2 transition-all cursor-pointer flex flex-col justify-between gap-3 ${
                           isCustomOrderActive
@@ -7013,15 +7126,23 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                                 };
                                 setSettingsDraft(nextSettings);
                                 setActiveOrderAlertTone(fallbackTone, nextUrl);
-                                if (onDeleteCustomRingtone) {
-                                  await onDeleteCustomRingtone(
-                                    tone.id,
-                                    tone.dataUrl,
-                                    'order',
-                                    nextSettings
+                                try {
+                                  if (onDeleteCustomRingtone) {
+                                    await onDeleteCustomRingtone(
+                                      tone.id,
+                                      tone.dataUrl,
+                                      'order',
+                                      nextSettings
+                                    );
+                                  } else {
+                                    await onSaveSettings(nextSettings);
+                                  }
+                                } catch {
+                                  setOrderToneStatusMsg(
+                                    lang === 'ar'
+                                      ? 'تعذر مزامنة حذف النغمة مع السحابة حالياً.'
+                                      : 'Could not sync ringtone removal right now.'
                                   );
-                                } else {
-                                  await onSaveSettings(nextSettings);
                                 }
                               }}
                               aria-label="Delete custom order tone"
