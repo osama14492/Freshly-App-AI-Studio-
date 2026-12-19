@@ -968,6 +968,15 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [staffActiveInput, setStaffActiveInput] = useState<boolean>(true);
   const [editingInviteId, setEditingInviteId] = useState<string | null>(null);
   const [savingStaff, setSavingStaff] = useState(false);
+  const [staffFeedback, setStaffFeedback] = useState<{
+    type: 'success' | 'warning' | 'error';
+    text: string;
+  } | null>(null);
+  const [staffFilter, setStaffFilter] = useState<'all' | 'active' | 'paused' | 'pending'>('all');
+  const [staffSearch, setStaffSearch] = useState('');
+  const [confirmDeleteStaffKey, setConfirmDeleteStaffKey] = useState<string | null>(null);
+  const [busyStaffActionId, setBusyStaffActionId] = useState<string | null>(null);
+  const staffFormRef = useRef<HTMLFormElement | null>(null);
   const [auditSearch, setAuditSearch] = useState('');
 
   // Inventory Modal
@@ -8390,94 +8399,342 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       })()}
 
       {/* TAB 10: EMPLOYEE ACCOUNTS, GRANULAR PERMISSIONS (RBAC) & AUDIT TRAIL */}
-      {activeTab === 'staff_audit' && canManageStaff && (
+      {activeTab === 'staff_audit' && canManageStaff && (() => {
+        const isAr = lang === 'ar';
+        const OWNER_EMAIL = 'okamel441@gmail.com';
+        const isEditingStaff = Boolean(staffUidInput.trim() || editingInviteId);
+        const likelyLocalSave = !isDemoMode && (!isBrowserOnline || offlineStaffUnlocked || !userUid);
+
+        const formatStaffError = (err: unknown): string => {
+          let raw = err instanceof Error ? err.message : String(err || '');
+          try {
+            const parsed = JSON.parse(raw) as { error?: string };
+            if (parsed && typeof parsed.error === 'string' && parsed.error.trim()) {
+              raw = parsed.error;
+            }
+          } catch {
+            // plain text error message
+          }
+          const lower = raw.toLowerCase();
+          if (lower.includes('permission-denied') || lower.includes('insufficient permissions')) {
+            return isAr
+              ? 'لا توجد صلاحية سحابية كافية حالياً — يرجى تسجيل الدخول بحساب المالك والتحقق من الاتصال بالإنترنت.'
+              : 'Insufficient cloud permissions — please sign in with the Owner account and check your connection.';
+          }
+          if (lower.includes('unauthenticated')) {
+            return isAr
+              ? 'انتهت جلسة تسجيل الدخول — يرجى إعادة تسجيل الدخول بحساب Google للمتابعة.'
+              : 'Session expired — please sign in again with Google to continue.';
+          }
+          if (lower.includes('invalid') && lower.includes('uid')) {
+            return raw;
+          }
+          if (raw.trim()) {
+            return isAr ? `تعذر حفظ التغييرات: ${raw}` : `Could not save changes: ${raw}`;
+          }
+          return isAr
+            ? 'تعذر تنفيذ العملية، يرجى المحاولة مرة أخرى.'
+            : 'Could not complete the action. Please try again.';
+        };
+
+        const resetStaffForm = () => {
+          setStaffUidInput('');
+          setStaffNameInput('');
+          setStaffEmailInput('');
+          setEditingInviteId(null);
+          setStaffRoleInput('cashier');
+          setStaffPermsInput(getDefaultPermissionsForRole('cashier'));
+          setStaffActiveInput(true);
+        };
+
+        const staffMemberEmails = new Set(staffMembers.map((m) => m.email.toLowerCase()));
+        type UnifiedStaffEntry = {
+          key: string;
+          kind: 'member' | 'invite';
+          id: string;
+          displayName: string;
+          email: string;
+          role: StaffRole;
+          permissions: StaffPermissions;
+          active: boolean;
+          linkedInviteId?: string;
+        };
+
+        const memberEntries: UnifiedStaffEntry[] = staffMembers.map((st) => ({
+          key: `member:${st.id}`,
+          kind: 'member',
+          id: st.id,
+          displayName: st.displayName || st.email.split('@')[0],
+          email: st.email,
+          role: st.role,
+          permissions: resolveEffectivePermissions(st.role, st.permissions),
+          active: st.active !== false,
+        }));
+
+        const pendingInviteEntries: UnifiedStaffEntry[] = staffInvites
+          .filter((inv) => !staffMemberEmails.has(inv.email.toLowerCase()))
+          .map((inv) => ({
+            key: `invite:${inv.id}`,
+            kind: 'invite',
+            id: inv.id,
+            displayName: inv.displayName || inv.email.split('@')[0],
+            email: inv.email,
+            role: inv.role,
+            permissions: resolveEffectivePermissions(inv.role, inv.permissions),
+            active: inv.active !== false,
+          }));
+
+        const allEntries: UnifiedStaffEntry[] = [...memberEntries, ...pendingInviteEntries];
+        const countAll = allEntries.length;
+        const countActive = allEntries.filter((e) => e.active).length;
+        const countPaused = allEntries.filter((e) => !e.active).length;
+        const countPending = pendingInviteEntries.length;
+
+        const q = staffSearch.trim().toLowerCase();
+        const filteredEntries = allEntries.filter((entry) => {
+          if (staffFilter === 'active' && !entry.active) return false;
+          if (staffFilter === 'paused' && entry.active) return false;
+          if (staffFilter === 'pending' && entry.kind !== 'invite') return false;
+          if (!q) return true;
+          return (
+            entry.displayName.toLowerCase().includes(q) ||
+            entry.email.toLowerCase().includes(q) ||
+            roleLabels[entry.role].toLowerCase().includes(q) ||
+            entry.id.toLowerCase().includes(q)
+          );
+        });
+
+        const enabledFormPermCount = ALL_PERMISSION_KEYS.filter((k) => staffPermsInput[k]).length;
+
+        const handleToggleEntryActive = async (entry: UnifiedStaffEntry) => {
+          if (busyStaffActionId) return;
+          setBusyStaffActionId(entry.key);
+          setStaffFeedback(null);
+          const nextActive = !entry.active;
+          try {
+            if (entry.kind === 'member') {
+              await onSaveStaffMember({
+                uid: entry.id,
+                email: entry.email,
+                displayName: entry.displayName,
+                role: entry.role,
+                permissions: entry.permissions,
+                active: nextActive,
+              });
+            } else {
+              await onSaveStaffInvite({
+                id: entry.id,
+                email: entry.email,
+                displayName: entry.displayName,
+                role: entry.role,
+                permissions: entry.permissions,
+                active: nextActive,
+              });
+            }
+            setStaffFeedback({
+              type: likelyLocalSave ? 'warning' : 'success',
+              text: isAr
+                ? nextActive
+                  ? `تم تفعيل حساب "${entry.displayName}" بنجاح${likelyLocalSave ? ' (محلياً بانتظار المزامنة)' : ''}.`
+                  : `تم إيقاف حساب "${entry.displayName}" مؤقتاً${likelyLocalSave ? ' (محلياً بانتظار المزامنة)' : ''}.`
+                : nextActive
+                ? `Account "${entry.displayName}" activated${likelyLocalSave ? ' (saved locally pending sync)' : ''}.`
+                : `Account "${entry.displayName}" paused${likelyLocalSave ? ' (saved locally pending sync)' : ''}.`,
+            });
+          } catch (err) {
+            setStaffFeedback({ type: 'error', text: formatStaffError(err) });
+          } finally {
+            setBusyStaffActionId(null);
+          }
+        };
+
+        const handleDeleteEntry = async (entry: UnifiedStaffEntry) => {
+          if (busyStaffActionId) return;
+          setBusyStaffActionId(entry.key);
+          setStaffFeedback(null);
+          try {
+            if (entry.kind === 'member') {
+              await onDeleteStaffMember(entry.id);
+              if (staffUidInput === entry.id) resetStaffForm();
+            } else {
+              await onDeleteStaffInvite(entry.id);
+              if (editingInviteId === entry.id) resetStaffForm();
+            }
+            setConfirmDeleteStaffKey(null);
+            setStaffFeedback({
+              type: likelyLocalSave ? 'warning' : 'success',
+              text: isAr
+                ? `تم حذف حساب "${entry.displayName}"${likelyLocalSave ? ' محلياً وسيتم المزامنة لاحقاً' : ' بنجاح'}.`
+                : `Account "${entry.displayName}" deleted${likelyLocalSave ? ' locally (pending sync)' : ''}.`,
+            });
+          } catch (err) {
+            setStaffFeedback({ type: 'error', text: formatStaffError(err) });
+          } finally {
+            setBusyStaffActionId(null);
+          }
+        };
+
+        return (
         <div className="space-y-6">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Create Employee Account / Edit Permissions Form */}
             <form
+              ref={staffFormRef}
               onSubmit={async (e) => {
                 e.preventDefault();
                 const cleanEmail = staffEmailInput.trim().toLowerCase();
-                if (!cleanEmail || savingStaff) return;
+                if (!cleanEmail || !cleanEmail.includes('@')) {
+                  setStaffFeedback({
+                    type: 'error',
+                    text: isAr
+                      ? 'يرجى إدخال بريد إلكتروني صحيح (مثال: name@gmail.com).'
+                      : 'Please enter a valid Google email (e.g. name@gmail.com).',
+                  });
+                  return;
+                }
+                if (savingStaff) return;
+                const cleanName = staffNameInput.trim() || cleanEmail.split('@')[0];
+                const explicitUid = staffUidInput.trim();
+                const existingStaffByEmail = staffMembers.find(
+                  (m) => m.email.toLowerCase() === cleanEmail
+                );
+                const existingInviteByEmail = !editingInviteId
+                  ? staffInvites.find((i) => i.email.toLowerCase() === cleanEmail)
+                  : undefined;
+                const wasEditing = Boolean(
+                  explicitUid || editingInviteId || existingStaffByEmail || existingInviteByEmail
+                );
+
                 setSavingStaff(true);
+                setStaffFeedback(null);
                 try {
-                  const explicitUid = staffUidInput.trim();
-                  const existingStaffByEmail = staffMembers.find(
-                    (m) => m.email.toLowerCase() === cleanEmail
-                  );
                   if (explicitUid || existingStaffByEmail) {
                     await onSaveStaffMember({
                       uid: explicitUid || existingStaffByEmail!.id,
                       email: cleanEmail,
-                      displayName: staffNameInput.trim() || cleanEmail.split('@')[0],
+                      displayName: cleanName,
                       role: staffRoleInput,
                       permissions: staffPermsInput,
                       active: staffActiveInput,
                     });
                   } else {
                     await onSaveStaffInvite({
-                      id: editingInviteId || undefined,
+                      id: editingInviteId || existingInviteByEmail?.id || undefined,
                       email: cleanEmail,
-                      displayName: staffNameInput.trim() || cleanEmail.split('@')[0],
+                      displayName: cleanName,
                       role: staffRoleInput,
                       permissions: staffPermsInput,
                       active: staffActiveInput,
                     });
                   }
-                  setStaffUidInput('');
-                  setStaffNameInput('');
-                  setStaffEmailInput('');
-                  setEditingInviteId(null);
-                  setStaffRoleInput('cashier');
-                  setStaffPermsInput(getDefaultPermissionsForRole('cashier'));
-                  setStaffActiveInput(true);
+                  resetStaffForm();
+                  setStaffFilter('all');
+                  setStaffFeedback({
+                    type: likelyLocalSave ? 'warning' : 'success',
+                    text: isAr
+                      ? likelyLocalSave
+                        ? `تم حفظ حساب "${cleanName}" محلياً وظهوره في قائمة الحسابات الآن — سيتم رفعه تلقائياً للسحابة عند توفر الاتصال وتسجيل الدخول.`
+                        : wasEditing
+                        ? `تم تحديث حساب "${cleanName}" وتعديل الصلاحيات بنجاح.`
+                        : `تم إضافة حساب "${cleanName}" وتحديث قائمة الحسابات بنجاح.`
+                      : likelyLocalSave
+                      ? `Account "${cleanName}" saved locally and added to the list — it will auto-sync when online and signed in.`
+                      : wasEditing
+                      ? `Account "${cleanName}" updated successfully.`
+                      : `Account "${cleanName}" created and added to the directory.`,
+                  });
+                } catch (err) {
+                  setStaffFeedback({ type: 'error', text: formatStaffError(err) });
                 } finally {
                   setSavingStaff(false);
                 }
               }}
-              className="lg:col-span-5 bg-white border border-sky-100 rounded-2xl p-6 space-y-4"
+              className="lg:col-span-5 bg-white border border-sky-100 rounded-2xl p-5 sm:p-6 space-y-4 scroll-mt-24"
             >
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <UserPlus className="w-4 h-4 text-[#0284C7]" />
-                  <h3 className="text-base font-bold text-[#06283D]">{t.createEmployeeTitle}</h3>
+                <div className="flex items-center gap-2 min-w-0">
+                  <UserPlus className="w-4 h-4 text-[#0284C7] shrink-0" />
+                  <h3 className="text-base font-bold text-[#06283D] leading-snug">
+                    {isEditingStaff
+                      ? isAr
+                        ? 'تعديل حساب الموظف والصلاحيات'
+                        : 'Edit Staff Account & Permissions'
+                      : t.createEmployeeTitle}
+                  </h3>
                 </div>
-                {(staffUidInput || editingInviteId) && (
+                {isEditingStaff && (
                   <button
                     type="button"
                     onClick={() => {
-                      setStaffUidInput('');
-                      setStaffNameInput('');
-                      setStaffEmailInput('');
-                      setEditingInviteId(null);
-                      setStaffRoleInput('cashier');
-                      setStaffPermsInput(getDefaultPermissionsForRole('cashier'));
-                      setStaffActiveInput(true);
+                      resetStaffForm();
+                      setStaffFeedback(null);
                     }}
-                    className="text-xs text-slate-500 hover:text-slate-800 cursor-pointer"
+                    className="min-h-[34px] px-2.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer shrink-0 flex items-center gap-1"
                   >
-                    {t.close}
+                    <X className="w-3.5 h-3.5" />
+                    <span>{isAr ? 'إلغاء' : t.close}</span>
                   </button>
                 )}
               </div>
 
-              <input
-                type="text"
-                required
-                placeholder={t.employeeName}
-                value={staffNameInput}
-                onChange={(e) => setStaffNameInput(e.target.value)}
-                className="w-full min-h-[42px] px-3.5 rounded-xl border border-sky-200 text-xs"
-              />
+              {isEditingStaff && (
+                <div className="rounded-xl border border-sky-200 bg-sky-50/80 px-3.5 py-2.5 text-xs font-semibold text-[#0B4F6C] flex items-center justify-between gap-2">
+                  <span className="truncate">
+                    {isAr
+                      ? `جاري تعديل: ${staffNameInput || staffEmailInput}`
+                      : `Editing: ${staffNameInput || staffEmailInput}`}
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-white border border-sky-200 text-[10px] shrink-0">
+                    {staffActiveInput
+                      ? isAr
+                        ? 'مفعّل'
+                        : 'Active'
+                      : isAr
+                      ? 'موقوف'
+                      : 'Paused'}
+                  </span>
+                </div>
+              )}
 
-              <input
-                type="email"
-                required
-                placeholder="Staff Google Email (example@gmail.com)"
-                value={staffEmailInput}
-                onChange={(e) => setStaffEmailInput(e.target.value)}
-                className="w-full min-h-[42px] px-3.5 rounded-xl border border-sky-200 text-xs"
-              />
+              {likelyLocalSave && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[11px] font-medium text-amber-800 flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+                  <span>
+                    {isAr
+                      ? 'أنت تعمل الآن في وضع بدون اتصال أو جلسة محفوظة — أي حساب تضيفه أو تعدله سيُحفظ محلياً ويظهر فوراً، ثم يتزامن تلقائياً مع السحابة عند الاتصال وتسجيل الدخول.'
+                      : 'Offline or remembered session active — changes save locally, appear immediately, and sync automatically once online and signed in.'}
+                  </span>
+                </div>
+              )}
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-[#06283D]">
+                  {t.employeeName}
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder={isAr ? 'مثال: Mohamed Romeh' : t.employeeName}
+                  value={staffNameInput}
+                  onChange={(e) => setStaffNameInput(e.target.value)}
+                  className="w-full min-h-[42px] px-3.5 rounded-xl border border-sky-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#0284C7]/30"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-[#06283D]">
+                  {isAr ? 'البريد الإلكتروني لحساب Google' : 'Staff Google Email'}
+                </label>
+                <input
+                  type="email"
+                  required
+                  dir="ltr"
+                  placeholder="example@gmail.com"
+                  value={staffEmailInput}
+                  onChange={(e) => setStaffEmailInput(e.target.value)}
+                  className="w-full min-h-[42px] px-3.5 rounded-xl border border-sky-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#0284C7]/30"
+                />
+              </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <select
@@ -8487,7 +8744,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     setStaffRoleInput(nextRole);
                     setStaffPermsInput(getDefaultPermissionsForRole(nextRole));
                   }}
-                  className="w-full min-h-[42px] px-3 rounded-xl border border-sky-200 text-xs font-semibold"
+                  className="w-full min-h-[42px] px-3 rounded-xl border border-sky-200 text-xs sm:text-sm font-semibold bg-white"
                 >
                   <option value="owner">{t.roleOwner}</option>
                   <option value="manager">{t.roleManager}</option>
@@ -8495,7 +8752,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   <option value="barista">{t.roleBarista}</option>
                 </select>
 
-                <label className="min-h-[42px] px-3 rounded-xl border border-sky-200 bg-[#F4FAFC] flex items-center justify-between text-xs font-semibold text-[#06283D] cursor-pointer">
+                <label className="min-h-[42px] px-3 rounded-xl border border-sky-200 bg-[#F4FAFC] flex items-center justify-between text-xs sm:text-sm font-semibold text-[#06283D] cursor-pointer">
                   <span>{t.accountActiveLabel}</span>
                   <input
                     type="checkbox"
@@ -8506,25 +8763,66 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 </label>
               </div>
 
-              <input
-                type="text"
-                placeholder="Firebase UID (Optional — auto-activates on Google Sign-In)"
-                value={staffUidInput}
-                onChange={(e) => setStaffUidInput(e.target.value)}
-                className="w-full min-h-[38px] px-3.5 rounded-xl border border-sky-200 text-[11px] font-mono-tabular bg-slate-50/60"
-              />
+              <div className="space-y-1">
+                <label className="text-[11px] font-medium text-slate-500">
+                  {isAr
+                    ? 'معرّف Firebase UID (اختياري — يُربط تلقائياً عند دخول الموظف بحساب Google)'
+                    : 'Firebase UID (Optional — auto-links on Google Sign-In)'}
+                </label>
+                <input
+                  type="text"
+                  dir="ltr"
+                  placeholder="Optional UID"
+                  value={staffUidInput}
+                  onChange={(e) => setStaffUidInput(e.target.value)}
+                  className="w-full min-h-[40px] px-3.5 rounded-xl border border-sky-200 text-xs font-mono-tabular bg-slate-50/60"
+                />
+              </div>
 
               {/* 12 Granular Permission Checkboxes */}
               <div className="space-y-2">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-[#06283D]">
-                  <KeyRound className="w-3.5 h-3.5 text-[#0284C7]" />
-                  <span>{t.permissionsLabel}</span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-[#06283D]">
+                    <KeyRound className="w-3.5 h-3.5 text-[#0284C7]" />
+                    <span>
+                      {t.permissionsLabel} ({enabledFormPermCount}/{ALL_PERMISSION_KEYS.length})
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const allOn = { ...staffPermsInput };
+                        ALL_PERMISSION_KEYS.forEach((k) => {
+                          allOn[k] = true;
+                        });
+                        setStaffPermsInput(allOn);
+                      }}
+                      className="text-[11px] font-semibold text-[#0B4F6C] hover:underline cursor-pointer"
+                    >
+                      {isAr ? 'تحديد الكل' : 'All'}
+                    </button>
+                    <span className="text-slate-300">|</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const allOff = { ...staffPermsInput };
+                        ALL_PERMISSION_KEYS.forEach((k) => {
+                          allOff[k] = false;
+                        });
+                        setStaffPermsInput(allOff);
+                      }}
+                      className="text-[11px] font-semibold text-slate-500 hover:underline cursor-pointer"
+                    >
+                      {isAr ? 'إلغاء الكل' : 'None'}
+                    </button>
+                  </div>
                 </div>
-                <div className="grid grid-cols-2 gap-2 bg-[#F4FAFC] border border-sky-100 rounded-xl p-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 bg-[#F4FAFC] border border-sky-100 rounded-xl p-2.5">
                   {ALL_PERMISSION_KEYS.map((permKey) => (
                     <label
                       key={permKey}
-                      className="flex items-center gap-2 text-[11px] font-medium text-[#06283D] cursor-pointer select-none"
+                      className="flex items-start gap-2.5 min-h-[38px] px-2 py-2 rounded-lg hover:bg-white/80 text-xs font-medium text-[#06283D] cursor-pointer select-none leading-tight transition-colors"
                     >
                       <input
                         type="checkbox"
@@ -8535,158 +8833,327 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                             [permKey]: e.target.checked,
                           }))
                         }
-                        className="w-3.5 h-3.5 accent-[#0B4F6C] shrink-0"
+                        className="w-4 h-4 mt-0.5 accent-[#0B4F6C] shrink-0"
                       />
-                      <span className="truncate">{permissionLabels[permKey]}</span>
+                      <span className="leading-snug">{permissionLabels[permKey]}</span>
                     </label>
                   ))}
                 </div>
               </div>
 
-              <button
-                type="submit"
-                disabled={savingStaff}
-                className="w-full min-h-[44px] rounded-xl bg-[#0B4F6C] text-white text-xs sm:text-sm font-semibold hover:bg-[#06283D] cursor-pointer"
-              >
-                {t.saveChanges}
-              </button>
-            </form>
-
-            {/* Staff Directory & Created Employee Invites */}
-            <div className="lg:col-span-7 space-y-4">
-              {staffInvites.length > 0 && (
-                <div className="bg-white border border-sky-100 rounded-2xl p-6 space-y-3">
-                  <h4 className="text-sm font-bold text-[#06283D]">
-                    {t.pendingInvitesTitle} ({staffInvites.length})
-                  </h4>
-                  <div className="divide-y divide-sky-100">
-                    {staffInvites.map((inv) => {
-                      const enabledKeys = ALL_PERMISSION_KEYS.filter((k) => inv.permissions?.[k]);
-                      return (
-                        <div key={inv.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
-                          <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-sm font-bold text-[#06283D]">{inv.displayName}</span>
-                              <span className="px-2 py-0.5 rounded bg-sky-50 border border-sky-200 text-[11px] font-bold text-[#0B4F6C]">
-                                {roleLabels[inv.role]}
-                              </span>
-                              {!inv.active && (
-                                <span className="px-2 py-0.5 rounded bg-rose-50 text-rose-700 text-[10px] font-bold">
-                                  Paused
-                                </span>
-                              )}
-                            </div>
-                            <div className="text-xs text-slate-600">{inv.email}</div>
-                            <div className="mt-1.5 flex flex-wrap gap-1">
-                              {enabledKeys.map((k) => (
-                                <span
-                                  key={k}
-                                  className="px-1.5 py-0.5 rounded bg-[#F4FAFC] border border-sky-100 text-[10px] text-[#05384C]"
-                                >
-                                  {permissionLabels[k]}
-                                </span>
-                              ))}
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingInviteId(inv.id);
-                                setStaffUidInput('');
-                                setStaffNameInput(inv.displayName);
-                                setStaffEmailInput(inv.email);
-                                setStaffRoleInput(inv.role);
-                                setStaffPermsInput(
-                                  resolveEffectivePermissions(inv.role, inv.permissions)
-                                );
-                                setStaffActiveInput(inv.active);
-                              }}
-                              className="min-h-[34px] px-2.5 rounded-lg border border-sky-200 bg-sky-50 text-[#0B4F6C] text-xs font-semibold hover:bg-sky-100 cursor-pointer"
-                            >
-                              {t.editPermissionsBtn}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onDeleteStaffInvite(inv.id)}
-                              className="min-h-[34px] min-w-[34px] rounded-lg border border-rose-200 text-rose-600 flex items-center justify-center hover:bg-rose-50 cursor-pointer"
-                              aria-label={t.deleteItem}
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+              {staffFeedback && (
+                <div
+                  role="status"
+                  className={`rounded-xl px-3.5 py-3 text-xs font-semibold flex items-start gap-2 border ${
+                    staffFeedback.type === 'success'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      : staffFeedback.type === 'warning'
+                      ? 'bg-amber-50 border-amber-200 text-amber-800'
+                      : 'bg-rose-50 border-rose-200 text-rose-800'
+                  }`}
+                >
+                  {staffFeedback.type === 'success' ? (
+                    <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
+                  ) : (
+                    <AlertTriangle
+                      className={`w-4 h-4 shrink-0 mt-0.5 ${
+                        staffFeedback.type === 'warning' ? 'text-amber-600' : 'text-rose-600'
+                      }`}
+                    />
+                  )}
+                  <span className="leading-relaxed">{staffFeedback.text}</span>
                 </div>
               )}
 
-              <div className="bg-white border border-sky-100 rounded-2xl p-6 space-y-3">
-                <h4 className="text-sm font-bold text-[#06283D]">
-                  {t.staffRolesTitle} ({staffMembers.length})
-                </h4>
-                {staffMembers.length === 0 ? (
-                  <p className="text-xs text-slate-500 py-6 text-center">
-                    Owner account is active. Create employee accounts above using their Google Email & custom permissions.
-                  </p>
+              <button
+                type="submit"
+                disabled={savingStaff}
+                className="w-full min-h-[46px] rounded-xl bg-[#0B4F6C] text-white text-sm font-bold hover:bg-[#06283D] disabled:opacity-60 cursor-pointer flex items-center justify-center gap-2 transition-colors"
+              >
+                {savingStaff ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    <span>{isAr ? 'جارٍ الحفظ...' : 'Saving...'}</span>
+                  </>
                 ) : (
-                  <div className="divide-y divide-sky-100">
-                    {staffMembers.map((st) => {
-                      const perms = resolveEffectivePermissions(st.role, st.permissions);
-                      const enabledKeys = ALL_PERMISSION_KEYS.filter((k) => perms[k]);
+                  <>
+                    <Check className="w-4 h-4" />
+                    <span>
+                      {isEditingStaff
+                        ? isAr
+                          ? 'حفظ تعديلات الحساب'
+                          : 'Save Account Changes'
+                        : isAr
+                        ? 'إضافة وحفظ الحساب'
+                        : 'Add & Save Account'}
+                    </span>
+                  </>
+                )}
+              </button>
+            </form>
+
+            {/* Unified Staff Directory (Owner + Pending Invites + Active/Paused Members) */}
+            <div className="lg:col-span-7 space-y-4">
+              <div className="bg-white border border-sky-100 rounded-2xl p-5 sm:p-6 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <Shield className="w-4 h-4 text-[#0284C7]" />
+                    <h4 className="text-sm sm:text-base font-bold text-[#06283D]">
+                      {isAr ? 'دليل جميع الحسابات' : 'All Accounts Directory'} ({countAll + 1})
+                    </h4>
+                  </div>
+                  <div className="relative w-full sm:w-56">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
+                    <input
+                      type="search"
+                      value={staffSearch}
+                      onChange={(e) => setStaffSearch(e.target.value)}
+                      placeholder={isAr ? 'بحث بالاسم أو البريد...' : 'Search name or email...'}
+                      className="w-full min-h-[38px] ps-8 pe-3 rounded-xl border border-sky-200 text-xs focus:outline-none focus:ring-2 focus:ring-[#0284C7]/30"
+                    />
+                  </div>
+                </div>
+
+                {/* Filter Chips & Counts */}
+                <div className="flex flex-wrap gap-1.5">
+                  {(
+                    [
+                      { id: 'all', label: isAr ? 'الكل' : 'All', count: countAll },
+                      { id: 'active', label: isAr ? 'مفعّل' : 'Active', count: countActive },
+                      { id: 'paused', label: isAr ? 'موقوف' : 'Paused', count: countPaused },
+                      { id: 'pending', label: isAr ? 'بانتظار الدخول' : 'Pending Sign-In', count: countPending },
+                    ] as const
+                  ).map((chip) => {
+                    const selected = staffFilter === chip.id;
+                    return (
+                      <button
+                        key={chip.id}
+                        type="button"
+                        onClick={() => setStaffFilter(chip.id)}
+                        className={`min-h-[34px] px-3 rounded-lg border text-xs font-semibold cursor-pointer transition-colors flex items-center gap-1.5 ${
+                          selected
+                            ? 'bg-[#0B4F6C] text-white border-[#0B4F6C]'
+                            : 'bg-[#F4FAFC] text-[#06283D] border-sky-100 hover:bg-sky-50'
+                        }`}
+                      >
+                        <span>{chip.label}</span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-mono-tabular ${
+                            selected ? 'bg-white/20 text-white' : 'bg-white text-[#0B4F6C]'
+                          }`}
+                        >
+                          {chip.count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Protected Owner Card */}
+                {staffFilter === 'all' && !q && (
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5 flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Lock className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                        <span className="text-sm font-bold text-[#06283D]">
+                          {isAr ? 'حساب المالك الأساسي' : 'Primary Owner'}
+                        </span>
+                        <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                          {t.roleOwner}
+                        </span>
+                        <span className="px-2 py-0.5 rounded bg-white border border-emerald-200 text-emerald-700 text-[10px] font-bold">
+                          {isAr ? 'مفعّل دائماً' : 'Always Active'}
+                        </span>
+                      </div>
+                      <div className="text-xs text-slate-600" dir="ltr">
+                        {OWNER_EMAIL}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Employee Accounts List */}
+                {filteredEntries.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-sky-200 bg-[#F4FAFC]/60 py-8 px-4 text-center space-y-1">
+                    <p className="text-xs font-semibold text-[#06283D]">
+                      {allEntries.length === 0
+                        ? isAr
+                          ? 'لا توجد حسابات موظفين مضافة بعد'
+                          : 'No employee accounts created yet'
+                        : isAr
+                        ? 'لا توجد حسابات مطابقة للبحث أو الفلتر'
+                        : 'No accounts match the current filter'}
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      {allEntries.length === 0
+                        ? isAr
+                          ? 'استخدم النموذج لإضافة حسابات الموظفين وتحديد صلاحياتهم — ستظهر جميع الحسابات هنا مع أزرار التفعيل والإيقاف والتعديل والحذف.'
+                          : 'Use the form to add staff accounts and assign permissions. They will appear here with activate, pause, edit, and delete controls.'
+                        : isAr
+                        ? 'جرّب تغيير الفلتر أو مسح نص البحث.'
+                        : 'Try clearing the search or switching filters.'}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {filteredEntries.map((entry) => {
+                      const enabledKeys = ALL_PERMISSION_KEYS.filter((k) => entry.permissions[k]);
+                      const isConfirmingDelete = confirmDeleteStaffKey === entry.key;
+                      const isRowBusy = busyStaffActionId === entry.key;
                       return (
-                        <div key={st.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
-                          <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-sm font-semibold text-[#06283D]">
-                                {st.displayName || st.email}
-                              </span>
-                              <span className="px-2 py-0.5 rounded-lg bg-sky-50 border border-sky-200 text-[11px] font-bold text-[#0B4F6C]">
-                                {roleLabels[st.role]}
-                              </span>
-                              {st.active === false && (
-                                <span className="px-2 py-0.5 rounded bg-rose-50 text-rose-700 text-[10px] font-bold">
-                                  Disabled
+                        <div
+                          key={entry.key}
+                          className={`rounded-xl border p-4 space-y-3 transition-colors ${
+                            entry.active
+                              ? 'border-sky-100 bg-white'
+                              : 'border-rose-200 bg-rose-50/30'
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-sm font-bold text-[#06283D]">
+                                  {entry.displayName}
                                 </span>
-                              )}
-                            </div>
-                            <div className="text-xs text-slate-500">{st.email}</div>
-                            <div className="mt-1.5 flex flex-wrap gap-1">
-                              {enabledKeys.map((k) => (
+                                <span className="px-2 py-0.5 rounded bg-sky-50 border border-sky-200 text-[10px] font-bold text-[#0B4F6C]">
+                                  {roleLabels[entry.role]}
+                                </span>
+                                {entry.active ? (
+                                  <span className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold">
+                                    {isAr ? 'مفعّل' : 'Active'}
+                                  </span>
+                                ) : (
+                                  <span className="px-2 py-0.5 rounded bg-rose-100 border border-rose-200 text-rose-700 text-[10px] font-bold">
+                                    {isAr ? 'موقوف' : 'Paused'}
+                                  </span>
+                                )}
                                 <span
-                                  key={k}
-                                  className="px-1.5 py-0.5 rounded bg-[#F4FAFC] border border-sky-100 text-[10px] text-[#05384C]"
+                                  className={`px-2 py-0.5 rounded text-[10px] font-semibold border ${
+                                    entry.kind === 'member'
+                                      ? 'bg-sky-50/60 border-sky-100 text-[#0B4F6C]'
+                                      : 'bg-amber-50 border-amber-200 text-amber-800'
+                                  }`}
                                 >
-                                  {permissionLabels[k]}
+                                  {entry.kind === 'member'
+                                    ? isAr
+                                      ? 'حساب مسجّل'
+                                      : 'Signed In'
+                                    : isAr
+                                    ? 'بانتظار أول دخول بجوجل'
+                                    : 'Pending Google Sign-In'}
                                 </span>
-                              ))}
+                              </div>
+                              <div className="text-xs text-slate-600 break-all" dir="ltr">
+                                {entry.email}
+                              </div>
+                              <div className="pt-1 flex flex-wrap gap-1">
+                                {enabledKeys.length === 0 ? (
+                                  <span className="text-[10px] text-slate-400">
+                                    {isAr ? 'بدون صلاحيات محددة' : 'No permissions enabled'}
+                                  </span>
+                                ) : (
+                                  enabledKeys.map((k) => (
+                                    <span
+                                      key={k}
+                                      className="px-1.5 py-0.5 rounded bg-[#F4FAFC] border border-sky-100 text-[10px] text-[#05384C]"
+                                    >
+                                      {permissionLabels[k]}
+                                    </span>
+                                  ))
+                                )}
+                              </div>
                             </div>
                           </div>
-                          <div className="flex items-center gap-2">
+
+                          {/* Row Action Buttons: Activate/Pause, Edit, Delete (with inline 2-tap confirm) */}
+                          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-sky-100/80">
                             <button
                               type="button"
+                              disabled={isRowBusy}
+                              onClick={() => handleToggleEntryActive(entry)}
+                              className={`min-h-[38px] px-3 rounded-lg border text-xs font-semibold cursor-pointer flex items-center gap-1.5 disabled:opacity-60 transition-colors ${
+                                entry.active
+                                  ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                                  : 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                              }`}
+                            >
+                              {entry.active ? (
+                                <>
+                                  <PauseCircle className="w-3.5 h-3.5" />
+                                  <span>{isAr ? 'إيقاف الحساب' : 'Pause'}</span>
+                                </>
+                              ) : (
+                                <>
+                                  <PlayCircle className="w-3.5 h-3.5" />
+                                  <span>{isAr ? 'تفعيل الحساب' : 'Activate'}</span>
+                                </>
+                              )}
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={isRowBusy}
                               onClick={() => {
-                                setEditingInviteId(null);
-                                setStaffUidInput(st.id);
-                                setStaffNameInput(st.displayName || st.email.split('@')[0]);
-                                setStaffEmailInput(st.email);
-                                setStaffRoleInput(st.role);
-                                setStaffPermsInput(perms);
-                                setStaffActiveInput(st.active !== false);
+                                setConfirmDeleteStaffKey(null);
+                                setStaffFeedback(null);
+                                if (entry.kind === 'member') {
+                                  setEditingInviteId(null);
+                                  setStaffUidInput(entry.id);
+                                } else {
+                                  setEditingInviteId(entry.id);
+                                  setStaffUidInput('');
+                                }
+                                setStaffNameInput(entry.displayName);
+                                setStaffEmailInput(entry.email);
+                                setStaffRoleInput(entry.role);
+                                setStaffPermsInput(entry.permissions);
+                                setStaffActiveInput(entry.active);
+                                staffFormRef.current?.scrollIntoView({
+                                  behavior: 'smooth',
+                                  block: 'start',
+                                });
                               }}
-                              className="min-h-[36px] px-3 rounded-lg border border-sky-200 bg-sky-50 text-[#0B4F6C] text-xs font-semibold hover:bg-sky-100 cursor-pointer"
+                              className="min-h-[38px] px-3 rounded-lg border border-sky-200 bg-sky-50 text-[#0B4F6C] text-xs font-semibold hover:bg-sky-100 cursor-pointer flex items-center gap-1.5"
                             >
-                              {t.editPermissionsBtn}
+                              <Edit3 className="w-3.5 h-3.5" />
+                              <span>{isAr ? 'تعديل' : 'Edit'}</span>
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => onDeleteStaffMember(st.id)}
-                              className="min-h-[36px] min-w-[36px] rounded-lg border border-rose-200 text-rose-600 flex items-center justify-center hover:bg-rose-50 cursor-pointer"
-                              aria-label={t.deleteItem}
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
+
+                            {isConfirmingDelete ? (
+                              <div className="flex items-center gap-1.5 ms-auto">
+                                <button
+                                  type="button"
+                                  disabled={isRowBusy}
+                                  onClick={() => handleDeleteEntry(entry)}
+                                  className="min-h-[38px] px-3 rounded-lg bg-rose-600 text-white text-xs font-bold hover:bg-rose-700 cursor-pointer disabled:opacity-60"
+                                >
+                                  {isRowBusy
+                                    ? isAr
+                                      ? 'جارٍ الحذف...'
+                                      : 'Deleting...'
+                                    : isAr
+                                    ? 'تأكيد الحذف'
+                                    : 'Confirm Delete'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteStaffKey(null)}
+                                  className="min-h-[38px] px-2.5 rounded-lg border border-slate-200 text-slate-600 text-xs font-semibold hover:bg-slate-50 cursor-pointer"
+                                >
+                                  {isAr ? 'إلغاء' : 'Cancel'}
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={isRowBusy}
+                                onClick={() => setConfirmDeleteStaffKey(entry.key)}
+                                className="min-h-[38px] px-3 rounded-lg border border-rose-200 text-rose-700 text-xs font-semibold hover:bg-rose-50 cursor-pointer flex items-center gap-1.5 ms-auto"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>{isAr ? 'حذف' : 'Delete'}</span>
+                              </button>
+                            )}
                           </div>
                         </div>
                       );
@@ -8762,7 +9229,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* MENU ITEM EDITOR MODAL (5-Language + Photo Upload) */}
       {editingItem && (

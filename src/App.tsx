@@ -1095,7 +1095,23 @@ export default function App() {
       ? onSnapshot(
           collection(db, 'admins'),
           (snap) => {
-            setStaffMembers(snap.docs.map((d) => ({ ...(d.data() as StaffMember), id: d.id })));
+            const cloudList = snap.docs.map((d) => ({ ...(d.data() as StaffMember), id: d.id }));
+            const q = getOfflineQueue();
+            const deletedIds = new Set(
+              q.filter((a) => a.type === 'staff_member_delete').map((a) => a.id)
+            );
+            const queuedMap = new Map<string, StaffMember>();
+            for (const a of q) {
+              if (a.type === 'staff_member') queuedMap.set(a.id, a.payload);
+            }
+            const merged = cloudList
+              .filter((m) => !deletedIds.has(m.id))
+              .map((m) => queuedMap.get(m.id) || m);
+            const seen = new Set(merged.map((m) => m.id));
+            for (const [id, m] of queuedMap) {
+              if (!seen.has(id) && !deletedIds.has(id)) merged.unshift(m);
+            }
+            setStaffMembers(merged);
           },
           (err) => console.warn('Staff listener:', err.message)
         )
@@ -1105,7 +1121,23 @@ export default function App() {
       ? onSnapshot(
           collection(db, 'staff_invites'),
           (snap) => {
-            setStaffInvites(snap.docs.map((d) => ({ ...(d.data() as StaffInvite), id: d.id })));
+            const cloudList = snap.docs.map((d) => ({ ...(d.data() as StaffInvite), id: d.id }));
+            const q = getOfflineQueue();
+            const deletedIds = new Set(
+              q.filter((a) => a.type === 'staff_invite_delete').map((a) => a.id)
+            );
+            const queuedMap = new Map<string, StaffInvite>();
+            for (const a of q) {
+              if (a.type === 'staff_invite') queuedMap.set(a.id, a.payload);
+            }
+            const merged = cloudList
+              .filter((i) => !deletedIds.has(i.id))
+              .map((i) => queuedMap.get(i.id) || i);
+            const seen = new Set(merged.map((i) => i.id));
+            for (const [id, inv] of queuedMap) {
+              if (!seen.has(id) && !deletedIds.has(id)) merged.unshift(inv);
+            }
+            setStaffInvites(merged);
           },
           (err) => console.warn('Invites listener:', err.message)
         )
@@ -1549,6 +1581,81 @@ export default function App() {
               }),
               4500
             );
+            removeOfflineAction(action.id, action.type);
+            syncedCount += 1;
+          } else if (action.type === 'staff_invite') {
+            if (!canUseCloud || !isCloudStaff) continue;
+            const inv = action.payload;
+            const cleanPerms = resolveEffectivePermissions(inv.role, inv.permissions);
+            const payload = {
+              email: inv.email.trim().toLowerCase().slice(0, 120),
+              displayName: (inv.displayName || inv.email.split('@')[0]).trim().slice(0, 80),
+              role: inv.role,
+              permissions: cleanPerms,
+              active: inv.active !== false,
+              createdBy: (inv.createdBy || user?.email || 'owner').slice(0, 120),
+            };
+            try {
+              await withNetworkTimeout(updateDoc(doc(db, 'staff_invites', inv.id), payload), 5000);
+            } catch (upErr) {
+              const code =
+                typeof upErr === 'object' && upErr !== null && 'code' in upErr
+                  ? String((upErr as { code?: unknown }).code || '')
+                  : '';
+              if (code === 'not-found') {
+                await withNetworkTimeout(
+                  setDoc(doc(db, 'staff_invites', inv.id), {
+                    ...payload,
+                    createdAt: serverTimestamp(),
+                  }),
+                  5000
+                );
+              } else {
+                throw upErr;
+              }
+            }
+            removeOfflineAction(action.id, action.type);
+            syncedCount += 1;
+          } else if (action.type === 'staff_invite_delete') {
+            if (!canUseCloud || !isCloudStaff) continue;
+            await withNetworkTimeout(deleteDoc(doc(db, 'staff_invites', action.payload.id)), 5000);
+            removeOfflineAction(action.id, action.type);
+            syncedCount += 1;
+          } else if (action.type === 'staff_member') {
+            if (!canUseCloud || !isCloudStaff) continue;
+            const st = action.payload;
+            const cleanPerms = resolveEffectivePermissions(st.role, st.permissions);
+            const payload = {
+              email: st.email.trim().toLowerCase().slice(0, 120),
+              displayName: (st.displayName || st.email.split('@')[0]).trim().slice(0, 80),
+              role: st.role,
+              permissions: cleanPerms,
+              active: st.active !== false,
+            };
+            try {
+              await withNetworkTimeout(updateDoc(doc(db, 'admins', st.id), payload), 5000);
+            } catch (upErr) {
+              const code =
+                typeof upErr === 'object' && upErr !== null && 'code' in upErr
+                  ? String((upErr as { code?: unknown }).code || '')
+                  : '';
+              if (code === 'not-found') {
+                await withNetworkTimeout(
+                  setDoc(doc(db, 'admins', st.id), {
+                    ...payload,
+                    createdAt: serverTimestamp(),
+                  }),
+                  5000
+                );
+              } else {
+                throw upErr;
+              }
+            }
+            removeOfflineAction(action.id, action.type);
+            syncedCount += 1;
+          } else if (action.type === 'staff_member_delete') {
+            if (!canUseCloud || !isCloudStaff) continue;
+            await withNetworkTimeout(deleteDoc(doc(db, 'admins', action.payload.id)), 5000);
             removeOfflineAction(action.id, action.type);
             syncedCount += 1;
           }
@@ -4401,66 +4508,171 @@ export default function App() {
     permissions?: StaffPermissions;
     active?: boolean;
   }) => {
+    const cleanUid = member.uid.trim();
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanUid)) {
+      throw new Error(
+        lang === 'ar'
+          ? 'معرّف Firebase UID غير صالح (استخدم حروفاً إنجليزية وأرقاماً فقط أو اتركه فارغاً).'
+          : 'Invalid Firebase UID (use letters, numbers, underscores, or hyphens, or leave empty).'
+      );
+    }
+    const cleanEmail = member.email.trim().toLowerCase().slice(0, 120);
+    if (cleanEmail.length < 3) {
+      throw new Error(
+        lang === 'ar' ? 'يرجى إدخال بريد إلكتروني صحيح.' : 'Please enter a valid email address.'
+      );
+    }
     const cleanPerms = resolveEffectivePermissions(member.role, member.permissions);
-    const cleanName = (member.displayName || member.email.split('@')[0]).trim().slice(0, 80);
+    const cleanName = (member.displayName || cleanEmail.split('@')[0]).trim().slice(0, 80) || 'Staff';
     const isActive = member.active !== false;
+    const prevMembers = staffMembers;
+    const existing = staffMembers.find((m) => m.id === cleanUid);
+
+    const nextMember: StaffMember = {
+      id: cleanUid,
+      email: cleanEmail,
+      displayName: cleanName,
+      role: member.role,
+      permissions: cleanPerms,
+      active: isActive,
+      createdAt: existing?.createdAt || new Date().toISOString(),
+    };
+
+    // Optimistically update UI immediately so the account always appears
+    setStaffMembers((prev) => {
+      const hasIt = prev.some((m) => m.id === cleanUid);
+      return hasIt ? prev.map((m) => (m.id === cleanUid ? nextMember : m)) : [nextMember, ...prev];
+    });
 
     if (isDemoMode && !isStaff) {
-      setStaffMembers((prev) => {
-        const exists = prev.some((m) => m.id === member.uid);
-        const nextMember: StaffMember = {
-          id: member.uid,
-          email: member.email,
-          displayName: cleanName,
-          role: member.role,
-          permissions: cleanPerms,
-          active: isActive,
-          createdAt: new Date().toISOString(),
-        };
-        return exists ? prev.map((m) => (m.id === member.uid ? nextMember : m)) : [nextMember, ...prev];
-      });
-      await recordAuditLog('STAFF_ROLE_SAVE', 'admin', member.uid, `${member.email} -> ${member.role}`);
+      await recordAuditLog('STAFF_ROLE_SAVE', 'admin', cleanUid, `${cleanEmail} -> ${member.role}`);
       showToast(t.saveChanges);
       return;
     }
 
+    if (!isCloudStaff || !canUseCloud) {
+      const nextQ = enqueueOfflineAction({
+        id: cleanUid,
+        type: 'staff_member',
+        createdAtMs: Date.now(),
+        payload: nextMember,
+      });
+      setPendingSyncCount(nextQ.length);
+      await recordAuditLog('STAFF_ROLE_SAVE', 'admin', cleanUid, `${cleanEmail} -> ${member.role} (queued)`);
+      showToast(
+        lang === 'ar'
+          ? 'تم حفظ الحساب محلياً وسيتم مزامنته تلقائياً عند توفر الاتصال وتسجيل الدخول.'
+          : 'Saved locally — will auto-sync when online and signed in.'
+      );
+      return;
+    }
+
     try {
-      const existing = staffMembers.find((m) => m.id === member.uid);
+      const updatePayload = {
+        email: cleanEmail,
+        displayName: cleanName,
+        role: member.role,
+        permissions: cleanPerms,
+        active: isActive,
+      };
       if (existing) {
-        await updateDoc(doc(db, 'admins', member.uid), {
-          email: member.email.slice(0, 120),
-          displayName: cleanName,
-          role: member.role,
-          permissions: cleanPerms,
-          active: isActive,
-        });
+        try {
+          await withNetworkTimeout(updateDoc(doc(db, 'admins', cleanUid), updatePayload), 8000);
+        } catch (upErr) {
+          const code =
+            typeof upErr === 'object' && upErr !== null && 'code' in upErr
+              ? String((upErr as { code?: unknown }).code || '')
+              : '';
+          if (code === 'not-found') {
+            await withNetworkTimeout(
+              setDoc(doc(db, 'admins', cleanUid), {
+                ...updatePayload,
+                createdAt: serverTimestamp(),
+              }),
+              8000
+            );
+          } else {
+            throw upErr;
+          }
+        }
       } else {
-        await setDoc(doc(db, 'admins', member.uid), {
-          email: member.email.slice(0, 120),
-          displayName: cleanName,
-          role: member.role,
-          permissions: cleanPerms,
-          active: isActive,
-          createdAt: serverTimestamp(),
-        });
+        await withNetworkTimeout(
+          setDoc(doc(db, 'admins', cleanUid), {
+            ...updatePayload,
+            createdAt: serverTimestamp(),
+          }),
+          8000
+        );
       }
-      await recordAuditLog('STAFF_ROLE_SAVE', 'admin', member.uid, `${member.email} -> ${member.role}`);
+      const nextQ = removeOfflineAction(cleanUid, 'staff_member');
+      setPendingSyncCount(nextQ.length);
+      await recordAuditLog('STAFF_ROLE_SAVE', 'admin', cleanUid, `${cleanEmail} -> ${member.role}`);
       showToast(t.saveChanges);
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `admins/${member.uid}`);
+      if (isNetworkFailure(err)) {
+        const nextQ = enqueueOfflineAction({
+          id: cleanUid,
+          type: 'staff_member',
+          createdAtMs: Date.now(),
+          payload: nextMember,
+        });
+        setPendingSyncCount(nextQ.length);
+        showToast(
+          lang === 'ar'
+            ? 'تم حفظ الحساب محلياً — سيتم رفعه تلقائياً للسحابة عند عودة الإنترنت.'
+            : 'Saved locally — will sync to cloud once reconnected.'
+        );
+        return;
+      }
+      setStaffMembers(prevMembers);
+      handleFirestoreError(err, OperationType.WRITE, `admins/${cleanUid}`);
     }
   };
 
   const handleDeleteStaffMember = async (uid: string) => {
+    const prevMembers = staffMembers;
+    setStaffMembers((prev) => prev.filter((m) => m.id !== uid));
+
     if (isDemoMode && !isStaff) {
-      setStaffMembers((prev) => prev.filter((m) => m.id !== uid));
       await recordAuditLog('STAFF_ROLE_REMOVE', 'admin', uid, `Removed staff ${uid}`);
+      showToast(lang === 'ar' ? 'تم حذف حساب الموظف' : 'Staff account deleted');
       return;
     }
+
+    if (!isCloudStaff || !canUseCloud) {
+      removeOfflineAction(uid, 'staff_member');
+      const nextQ = enqueueOfflineAction({
+        id: uid,
+        type: 'staff_member_delete',
+        createdAtMs: Date.now(),
+        payload: { id: uid },
+      });
+      setPendingSyncCount(nextQ.length);
+      await recordAuditLog('STAFF_ROLE_REMOVE', 'admin', uid, `Removed staff ${uid} (queued)`);
+      showToast(lang === 'ar' ? 'تم حذف الحساب محلياً وسيتم المزامنة لاحقاً' : 'Removed locally (queued)');
+      return;
+    }
+
     try {
-      await deleteDoc(doc(db, 'admins', uid));
+      await withNetworkTimeout(deleteDoc(doc(db, 'admins', uid)), 8000);
+      const nextQ = removeOfflineAction(uid, 'staff_member_delete');
+      setPendingSyncCount(nextQ.length);
       await recordAuditLog('STAFF_ROLE_REMOVE', 'admin', uid, `Removed staff ${uid}`);
+      showToast(lang === 'ar' ? 'تم حذف حساب الموظف' : 'Staff account deleted');
     } catch (err) {
+      if (isNetworkFailure(err)) {
+        removeOfflineAction(uid, 'staff_member');
+        const nextQ = enqueueOfflineAction({
+          id: uid,
+          type: 'staff_member_delete',
+          createdAtMs: Date.now(),
+          payload: { id: uid },
+        });
+        setPendingSyncCount(nextQ.length);
+        showToast(lang === 'ar' ? 'تم حذف الحساب محلياً وسيتم المزامنة عند عودة الاتصال' : 'Removed locally — queued');
+        return;
+      }
+      setStaffMembers(prevMembers);
       handleFirestoreError(err, OperationType.DELETE, `admins/${uid}`);
     }
   };
@@ -4468,70 +4680,173 @@ export default function App() {
   const handleSaveStaffInvite = async (
     invite: Omit<StaffInvite, 'id' | 'createdAt' | 'createdBy'> & { id?: string }
   ) => {
-    const inviteId = invite.id || `inv_${Date.now()}`;
-    const isExisting = Boolean(invite.id && staffInvites.some((i) => i.id === invite.id));
-    const cleanPerms = resolveEffectivePermissions(invite.role, invite.permissions);
     const cleanEmail = invite.email.trim().toLowerCase().slice(0, 120);
-    const cleanName = invite.displayName.trim().slice(0, 80);
-    const createdBy = (user?.email || 'owner').slice(0, 120);
+    if (cleanEmail.length < 3 || !cleanEmail.includes('@')) {
+      throw new Error(
+        lang === 'ar' ? 'يرجى إدخال بريد Google إلكتروني صحيح.' : 'Please enter a valid Google email.'
+      );
+    }
+    const existingById = invite.id ? staffInvites.find((i) => i.id === invite.id) : undefined;
+    const existingByEmail = !existingById
+      ? staffInvites.find((i) => i.email.toLowerCase() === cleanEmail)
+      : undefined;
+    const matchedExisting = existingById || existingByEmail;
+    const inviteId = matchedExisting?.id || invite.id || `inv_${Date.now()}`;
+    const isExisting = Boolean(matchedExisting);
+    const cleanPerms = resolveEffectivePermissions(invite.role, invite.permissions);
+    const cleanName = (invite.displayName || cleanEmail.split('@')[0]).trim().slice(0, 80) || 'Staff';
+    const createdBy = (user?.email || rememberedStaff?.email || 'owner').slice(0, 120);
+    const prevInvites = staffInvites;
+
+    const localInvite: StaffInvite = {
+      id: inviteId,
+      email: cleanEmail,
+      displayName: cleanName,
+      role: invite.role,
+      permissions: cleanPerms,
+      active: invite.active !== false,
+      createdBy,
+      createdAt: matchedExisting?.createdAt || new Date().toISOString(),
+    };
+
+    // Optimistic state update so the added/edited account shows up immediately in the directory
+    setStaffInvites((prev) => {
+      const existsInList = prev.some((i) => i.id === inviteId);
+      return existsInList
+        ? prev.map((i) => (i.id === inviteId ? localInvite : i))
+        : [localInvite, ...prev];
+    });
 
     if (isDemoMode && !isStaff) {
-      const localInvite: StaffInvite = {
-        id: inviteId,
-        email: cleanEmail,
-        displayName: cleanName,
-        role: invite.role,
-        permissions: cleanPerms,
-        active: invite.active,
-        createdBy,
-        createdAt: new Date().toISOString(),
-      };
-      setStaffInvites((prev) =>
-        isExisting ? prev.map((i) => (i.id === inviteId ? localInvite : i)) : [localInvite, ...prev]
-      );
       await recordAuditLog('STAFF_INVITE_SAVE', 'staff_invite', inviteId, `${cleanName} (${cleanEmail})`);
       showToast(t.saveChanges);
       return;
     }
 
+    if (!isCloudStaff || !canUseCloud) {
+      const nextQ = enqueueOfflineAction({
+        id: inviteId,
+        type: 'staff_invite',
+        createdAtMs: Date.now(),
+        payload: localInvite,
+      });
+      setPendingSyncCount(nextQ.length);
+      await recordAuditLog('STAFF_INVITE_SAVE', 'staff_invite', inviteId, `${cleanName} (${cleanEmail}) (queued)`);
+      showToast(
+        lang === 'ar'
+          ? 'تم حفظ الحساب محلياً وسيتم مزامنته تلقائياً عند توفر الاتصال وتسجيل الدخول.'
+          : 'Saved locally — will auto-sync when online and signed in.'
+      );
+      return;
+    }
+
     try {
+      const payload = {
+        email: cleanEmail,
+        displayName: cleanName,
+        role: invite.role,
+        permissions: cleanPerms,
+        active: invite.active !== false,
+        createdBy,
+      };
       if (isExisting) {
-        await updateDoc(doc(db, 'staff_invites', inviteId), {
-          email: cleanEmail,
-          displayName: cleanName,
-          role: invite.role,
-          permissions: cleanPerms,
-          active: invite.active,
-          createdBy,
-        });
+        try {
+          await withNetworkTimeout(updateDoc(doc(db, 'staff_invites', inviteId), payload), 8000);
+        } catch (upErr) {
+          const code =
+            typeof upErr === 'object' && upErr !== null && 'code' in upErr
+              ? String((upErr as { code?: unknown }).code || '')
+              : '';
+          if (code === 'not-found') {
+            await withNetworkTimeout(
+              setDoc(doc(db, 'staff_invites', inviteId), {
+                ...payload,
+                createdAt: serverTimestamp(),
+              }),
+              8000
+            );
+          } else {
+            throw upErr;
+          }
+        }
       } else {
-        await setDoc(doc(db, 'staff_invites', inviteId), {
-          email: cleanEmail,
-          displayName: cleanName,
-          role: invite.role,
-          permissions: cleanPerms,
-          active: invite.active,
-          createdBy,
-          createdAt: serverTimestamp(),
-        });
+        await withNetworkTimeout(
+          setDoc(doc(db, 'staff_invites', inviteId), {
+            ...payload,
+            createdAt: serverTimestamp(),
+          }),
+          8000
+        );
       }
+      const nextQ = removeOfflineAction(inviteId, 'staff_invite');
+      setPendingSyncCount(nextQ.length);
       await recordAuditLog('STAFF_INVITE_SAVE', 'staff_invite', inviteId, `${cleanName} (${cleanEmail})`);
       showToast(t.saveChanges);
     } catch (err) {
+      if (isNetworkFailure(err)) {
+        const nextQ = enqueueOfflineAction({
+          id: inviteId,
+          type: 'staff_invite',
+          createdAtMs: Date.now(),
+          payload: localInvite,
+        });
+        setPendingSyncCount(nextQ.length);
+        showToast(
+          lang === 'ar'
+            ? 'تم حفظ الحساب محلياً — سيتم رفعه تلقائياً للسحابة عند عودة الإنترنت.'
+            : 'Saved locally — will sync to cloud once reconnected.'
+        );
+        return;
+      }
+      setStaffInvites(prevInvites);
       handleFirestoreError(err, OperationType.WRITE, `staff_invites/${inviteId}`);
     }
   };
 
   const handleDeleteStaffInvite = async (id: string) => {
+    const prevInvites = staffInvites;
+    setStaffInvites((prev) => prev.filter((i) => i.id !== id));
+
     if (isDemoMode && !isStaff) {
-      setStaffInvites((prev) => prev.filter((i) => i.id !== id));
       await recordAuditLog('STAFF_INVITE_DELETE', 'staff_invite', id, `Removed invite ${id}`);
+      showToast(lang === 'ar' ? 'تم حذف حساب الموظف' : 'Staff account deleted');
       return;
     }
+
+    if (!isCloudStaff || !canUseCloud) {
+      removeOfflineAction(id, 'staff_invite');
+      const nextQ = enqueueOfflineAction({
+        id,
+        type: 'staff_invite_delete',
+        createdAtMs: Date.now(),
+        payload: { id },
+      });
+      setPendingSyncCount(nextQ.length);
+      await recordAuditLog('STAFF_INVITE_DELETE', 'staff_invite', id, `Removed invite ${id} (queued)`);
+      showToast(lang === 'ar' ? 'تم حذف الحساب محلياً وسيتم المزامنة لاحقاً' : 'Removed locally (queued)');
+      return;
+    }
+
     try {
-      await deleteDoc(doc(db, 'staff_invites', id));
+      await withNetworkTimeout(deleteDoc(doc(db, 'staff_invites', id)), 8000);
+      const nextQ = removeOfflineAction(id, 'staff_invite_delete');
+      setPendingSyncCount(nextQ.length);
       await recordAuditLog('STAFF_INVITE_DELETE', 'staff_invite', id, `Removed invite ${id}`);
+      showToast(lang === 'ar' ? 'تم حذف حساب الموظف' : 'Staff account deleted');
     } catch (err) {
+      if (isNetworkFailure(err)) {
+        removeOfflineAction(id, 'staff_invite');
+        const nextQ = enqueueOfflineAction({
+          id,
+          type: 'staff_invite_delete',
+          createdAtMs: Date.now(),
+          payload: { id },
+        });
+        setPendingSyncCount(nextQ.length);
+        showToast(lang === 'ar' ? 'تم حذف الحساب محلياً وسيتم المزامنة عند عودة الاتصال' : 'Removed locally — queued');
+        return;
+      }
+      setStaffInvites(prevInvites);
       handleFirestoreError(err, OperationType.DELETE, `staff_invites/${id}`);
     }
   };

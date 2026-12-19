@@ -111,6 +111,30 @@ export type OfflineQueuedAction =
       type: 'review';
       createdAtMs: number;
       payload: ItemReview;
+    }
+  | {
+      id: string;
+      type: 'staff_invite';
+      createdAtMs: number;
+      payload: StaffInvite;
+    }
+  | {
+      id: string;
+      type: 'staff_invite_delete';
+      createdAtMs: number;
+      payload: { id: string };
+    }
+  | {
+      id: string;
+      type: 'staff_member';
+      createdAtMs: number;
+      payload: StaffMember;
+    }
+  | {
+      id: string;
+      type: 'staff_member_delete';
+      createdAtMs: number;
+      payload: { id: string };
     };
 
 const QUEUE_KEY = 'freshly_offline_sync_queue_v1';

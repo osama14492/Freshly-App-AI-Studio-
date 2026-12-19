@@ -634,8 +634,8 @@ service cloud.firestore {
         && ('inviteId' in incoming()) && isValidId(incoming().inviteId)
         && exists(/databases/$(database)/documents/staff_invites/$(incoming().inviteId))
         && get(/databases/$(database)/documents/staff_invites/$(incoming().inviteId)).data.active == true
-        && get(/databases/$(database)/documents/staff_invites/$(incoming().inviteId)).data.email == request.auth.token.email
-        && incoming().email == request.auth.token.email
+        && get(/databases/$(database)/documents/staff_invites/$(incoming().inviteId)).data.email.lower() == request.auth.token.email.lower()
+        && incoming().email.lower() == request.auth.token.email.lower()
         && incoming().role == get(/databases/$(database)/documents/staff_invites/$(incoming().inviteId)).data.role
         && incoming().permissions == get(/databases/$(database)/documents/staff_invites/$(incoming().inviteId)).data.permissions
       );
@@ -646,10 +646,10 @@ service cloud.firestore {
     match /staff_invites/{inviteId} {
       allow get: if isValidId(inviteId) && (
         isAdmin() || hasPerm('staff') ||
-        (isVerified() && resource.data.active == true && resource.data.email == request.auth.token.email)
+        (isVerified() && resource.data.active == true && resource.data.email.lower() == request.auth.token.email.lower())
       );
       allow list: if isAdmin() || hasPerm('staff') ||
-        (isVerified() && resource.data.email == request.auth.token.email);
+        (isVerified() && resource.data.email.lower() == request.auth.token.email.lower());
       allow create: if (isAdmin() || hasPerm('staff')) && isValidId(inviteId) && isValidStaffInvite(incoming()) && incoming().createdAt == request.time;
       allow update: if (isAdmin() || hasPerm('staff')) && isValidId(inviteId) && isValidStaffInvite(incoming()) && incoming().createdAt == existing().createdAt;
       allow delete: if (isAdmin() || hasPerm('staff')) && isValidId(inviteId);
