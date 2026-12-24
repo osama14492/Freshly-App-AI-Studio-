@@ -11,6 +11,7 @@ import {
   getDocFromServer,
   getFirestore,
   initializeFirestore,
+  memoryLocalCache,
   persistentLocalCache,
   persistentMultipleTabManager,
 } from 'firebase/firestore';
@@ -24,7 +25,7 @@ function createFirestoreInstance() {
     return initializeFirestore(
       app,
       {
-        experimentalAutoDetectLongPolling: true,
+        experimentalForceLongPolling: true,
         localCache: persistentLocalCache({
           tabManager: persistentMultipleTabManager(),
         }),
@@ -32,7 +33,18 @@ function createFirestoreInstance() {
       firebaseConfig.firestoreDatabaseId
     );
   } catch {
-    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+    try {
+      return initializeFirestore(
+        app,
+        {
+          experimentalForceLongPolling: true,
+          localCache: memoryLocalCache(),
+        },
+        firebaseConfig.firestoreDatabaseId
+      );
+    } catch {
+      return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+    }
   }
 }
 
@@ -100,40 +112,28 @@ export async function testConnection(): Promise<boolean> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return false;
   }
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      await getDocFromServer(doc(db, 'test', 'connection'));
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+    return true;
+  } catch (error) {
+    const code =
+      typeof error === 'object' && error !== null && 'code' in error
+        ? String((error as { code?: unknown }).code || '')
+        : '';
+    const msg = error instanceof Error ? error.message : String(error);
+    if (
+      code === 'permission-denied' ||
+      msg.includes('permission-denied') ||
+      msg.includes('Missing or insufficient permissions')
+    ) {
+      // Server responded cleanly (connection is healthy)
       return true;
-    } catch (error) {
-      const code =
-        typeof error === 'object' && error !== null && 'code' in error
-          ? String((error as { code?: unknown }).code || '')
-          : '';
-      const msg = error instanceof Error ? error.message : String(error);
-      if (
-        code === 'permission-denied' ||
-        msg.includes('permission-denied') ||
-        msg.includes('Missing or insufficient permissions')
-      ) {
-        // Server responded cleanly (connection is healthy)
-        return true;
-      }
-      if (
-        code === 'unavailable' ||
-        code === 'deadline-exceeded' ||
-        msg.includes('unavailable') ||
-        msg.includes('the client is offline')
-      ) {
-        if (attempt === 0) {
-          await new Promise((r) => setTimeout(r, 900));
-          continue;
-        }
-        return false;
-      }
-      return false;
     }
+    if (msg.includes('the client is offline')) {
+      console.warn('Firestore operating in offline cache mode until backend responds.');
+    }
+    return false;
   }
-  return false;
 }
 
 export async function signInWithGoogle() {

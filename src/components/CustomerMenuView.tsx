@@ -66,6 +66,15 @@ import { startPromoAdAudio, stopPromoAdAudio } from '../utils/audioAndAlerts';
 
 export type CustomerSubView = 'menu' | 'offers' | 'tracker' | 'support';
 
+function getShortDrinkTitle(fullName: string): string {
+  const parts = fullName.split(/\s*[:：]\s*/);
+  if (parts.length >= 2) {
+    const tail = parts.slice(1).join(' · ').trim();
+    if (tail) return tail;
+  }
+  return fullName;
+}
+
 interface CustomerMenuViewProps {
   lang: Language;
   onLanguageChange: (l: Language) => void;
@@ -149,7 +158,6 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
 
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [visibleLimit, setVisibleLimit] = useState<number>(12);
   const [cart, setCart] = useState<CartEntry[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
   const [selectedItem, setSelectedItem] = useState<MenuItem | null>(null);
@@ -175,6 +183,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
   const [promoModalOpen, setPromoModalOpen] = useState(false);
   const [promoSoundMuted, setPromoSoundMuted] = useState(false);
   const [promoAutoplayBlocked, setPromoAutoplayBlocked] = useState(false);
+  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const heroTrackRef = useRef<HTMLDivElement | null>(null);
@@ -221,6 +230,15 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
       );
     });
   }, [items, selectedCategory, searchQuery, lang]);
+
+  const groupedCategories = useMemo(() => {
+    return categories
+      .map((cat) => ({
+        category: cat,
+        items: items.filter((item) => item.categoryId === cat.id),
+      }))
+      .filter((group) => group.items.length > 0);
+  }, [categories, items]);
 
   const reviewStatsByItem = useMemo(() => {
     const map: Record<string, { avg: number; count: number; list: ItemReview[] }> = {};
@@ -565,7 +583,6 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
 
   const selectCategoryAndScroll = (categoryId: string) => {
     setSelectedCategory(categoryId);
-    setVisibleLimit(categoryId === 'all' ? 12 : 200);
     const el = document.getElementById('coastal-menu');
     if (el) {
       el.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -574,20 +591,34 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
 
   const equivalents = getAllCurrencyEquivalents(cartCalculations.total, currency, settings);
 
-  // Reusable Product Card with Inline Quantity Stepper
-  const renderProductCard = (item: MenuItem, opts?: { compact?: boolean; badge?: string }) => {
+  // Reusable Compact Product Card (CITY GO-style sleek drink square)
+  const renderProductCard = (
+    item: MenuItem,
+    opts?: {
+      compact?: boolean;
+      railGrid?: boolean;
+      showCategory?: boolean;
+      badge?: string;
+      keyPrefix?: string;
+    }
+  ) => {
     const unitPrice = getItemPriceInCurrency(item, currency, settings);
     const qty = cartQtyMap[item.id] || 0;
-    const revStats = reviewStatsByItem[item.id];
     const isAdded = addedFeedbackId === item.id;
-    const cat = categories.find((c) => c.id === item.categoryId);
+    const cat = opts?.showCategory ? categories.find((c) => c.id === item.categoryId) : undefined;
+    const fullName = getItemName(item, lang);
+    const shortName = getShortDrinkTitle(fullName);
+
+    const widthClass = opts?.compact
+      ? 'w-[116px] sm:w-[138px] shrink-0 snap-start'
+      : opts?.railGrid
+        ? 'w-[112px] sm:w-auto shrink-0 sm:shrink snap-start'
+        : '';
 
     return (
       <article
-        key={opts?.compact ? `pick_${item.id}` : item.id}
-        className={`bg-white border border-slate-200/85 rounded-2xl overflow-hidden flex flex-col justify-between transition-all hover:shadow-md ${
-          opts?.compact ? 'w-[168px] sm:w-[192px] shrink-0 snap-start' : ''
-        }`}
+        key={opts?.keyPrefix ? `${opts.keyPrefix}_${item.id}` : opts?.compact ? `pick_${item.id}` : item.id}
+        className={`bg-white border border-slate-200/80 rounded-2xl overflow-hidden flex flex-col justify-between transition-all duration-150 hover:shadow-md hover:border-sky-200/90 ${widthClass}`}
       >
         <div>
           <button
@@ -595,31 +626,32 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
             onClick={() => setSelectedItem(item)}
             className={`relative aspect-square w-full ${theme.surfaceSoftBgClass} overflow-hidden block text-start cursor-pointer`}
           >
-            {item.imageUrl ? (
+            {item.imageUrl && !failedImages[item.id] ? (
               <img
                 src={resolveAssetUrl(item.imageUrl)}
-                alt={getItemName(item, lang)}
+                alt={fullName}
                 loading="lazy"
                 decoding="async"
                 referrerPolicy="no-referrer"
-                className="w-full h-full object-cover transition-transform duration-300 hover:scale-[1.03]"
+                onError={() => setFailedImages((prev) => (prev[item.id] ? prev : { ...prev, [item.id]: true }))}
+                className="w-full h-full object-cover transition-transform duration-300 hover:scale-[1.04]"
               />
             ) : (
-              <div className={`w-full h-full flex flex-col items-center justify-center ${theme.primaryTextClass} opacity-50 gap-1.5 p-3`}>
-                <Waves className="w-7 h-7" />
-                <span className="text-[11px] font-medium line-clamp-1">{getItemName(item, lang)}</span>
+              <div className={`w-full h-full flex flex-col items-center justify-center ${theme.primaryTextClass} opacity-60 gap-1 p-2`}>
+                <Waves className="w-6 h-6" />
+                <span className="text-[10px] font-medium line-clamp-1 text-center">{shortName}</span>
               </div>
             )}
 
             {opts?.badge && item.available && (
-              <span className="absolute top-2 start-2 px-2 py-0.5 rounded-lg bg-[#D91B23] text-white text-[10px] font-extrabold shadow-sm">
+              <span className="absolute top-1.5 start-1.5 px-1.5 py-0.5 rounded-md bg-[#D91B23] text-white text-[9px] font-extrabold shadow-xs">
                 {opts.badge}
               </span>
             )}
 
             {!item.available && (
               <div className="absolute inset-0 bg-slate-950/60 flex items-center justify-center">
-                <span className="text-white text-xs font-bold tracking-wide px-2.5 py-1 rounded-lg bg-slate-950/60">
+                <span className="text-white text-[10px] font-bold tracking-wide px-2 py-0.5 rounded-md bg-slate-950/60">
                   {t.unavailableLabel}
                 </span>
               </div>
@@ -627,7 +659,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
 
             {qty > 0 && item.available && (
               <span
-                className="absolute top-2 end-2 min-w-[24px] h-6 px-1.5 rounded-full text-white text-[11px] font-extrabold tabular-nums flex items-center justify-center shadow"
+                className="absolute top-1.5 end-1.5 min-w-[20px] h-5 px-1 rounded-full text-white text-[10px] font-extrabold tabular-nums flex items-center justify-center shadow"
                 style={{ backgroundColor: theme.primaryHex }}
               >
                 {qty}
@@ -635,104 +667,75 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
             )}
           </button>
 
-          <div className="p-2.5 sm:p-3 space-y-1">
-            {!opts?.compact && (
-              <div className="flex items-center justify-between gap-1 text-[10px] sm:text-[11px] text-slate-500">
-                <span className="truncate">{cat ? getCategoryName(cat, lang) : ''}</span>
-                <span className="inline-flex items-center gap-0.5 shrink-0 font-semibold text-slate-700 tabular-nums">
-                  <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
-                  <span>{revStats ? `${revStats.avg}` : '5.0'}</span>
-                </span>
+          <button
+            type="button"
+            onClick={() => setSelectedItem(item)}
+            className="w-full text-start px-2 pt-1.5 pb-0.5 cursor-pointer block"
+          >
+            {cat && (
+              <div className="text-[9.5px] font-medium text-slate-400 truncate">
+                {getCategoryName(cat, lang)}
               </div>
             )}
-
-            <button
-              type="button"
-              onClick={() => setSelectedItem(item)}
-              className="w-full text-start cursor-pointer"
-            >
-              <h3 className={`text-xs sm:text-sm font-bold leading-snug ${theme.primaryTextClass} line-clamp-1`}>
-                {getItemName(item, lang)}
-              </h3>
-            </button>
-
-            {!opts?.compact && (
-              <p className="text-[11px] text-slate-500 line-clamp-2 leading-snug min-h-[30px]">
-                {getItemDesc(item, lang)}
-              </p>
-            )}
-
-            {opts?.compact && (
-              <div className="text-[10px] text-slate-500 tabular-nums">
-                {item.prepMinutes} {t.prepMins}
-              </div>
-            )}
-          </div>
+            <h3 className={`text-[11px] sm:text-xs font-bold leading-snug ${theme.primaryTextClass} line-clamp-1`}>
+              {shortName}
+            </h3>
+          </button>
         </div>
 
-        {/* Clean Price & Quick + Add / Quantity Stepper */}
-        <div className="px-2.5 sm:px-3 pb-2.5 sm:pb-3 pt-1 flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className={`text-xs sm:text-sm font-extrabold tabular-nums truncate ${theme.primaryTextClass}`}>
-              {formatMoney(unitPrice, currency, lang)}
-            </div>
-            {!opts?.compact && (
-              <div className="text-[10px] text-slate-400 tabular-nums">
-                {item.prepMinutes} {t.prepMins}
-              </div>
-            )}
-          </div>
-
-          {!item.available ? (
-            <span className="min-h-[36px] px-2.5 rounded-xl bg-slate-100 text-slate-400 text-[11px] font-semibold flex items-center">
-              —
-            </span>
-          ) : qty > 0 ? (
+        {/* Sleek Price & Compact + Add / Stepper */}
+        <div className="px-2 pb-2 pt-1 flex items-center justify-between gap-1">
+          {qty > 0 && item.available ? (
             <div
-              className="inline-flex items-center rounded-xl border p-0.5 gap-0.5 shrink-0"
+              className="w-full inline-flex items-center justify-between rounded-lg border p-0.5"
               style={{ borderColor: theme.secondaryHex, backgroundColor: '#F0F9FF' }}
             >
               <button
                 type="button"
                 aria-label="Decrease quantity"
                 onClick={() => updateCartQty(item.id, -1)}
-                className="min-w-[30px] min-h-[30px] rounded-lg bg-white text-slate-800 flex items-center justify-center shadow-2xs hover:bg-slate-50 cursor-pointer"
+                className="w-6 h-6 rounded-md bg-white text-slate-800 flex items-center justify-center shadow-2xs hover:bg-slate-50 cursor-pointer shrink-0"
               >
-                <Minus className="w-3.5 h-3.5" />
+                <Minus className="w-3 h-3" />
               </button>
-              <span className="min-w-[20px] text-center text-xs font-extrabold tabular-nums text-slate-900">
+              <span className="text-[11px] font-extrabold tabular-nums text-slate-900">
                 {qty}
               </span>
               <button
                 type="button"
                 aria-label="Increase quantity"
                 onClick={() => updateCartQty(item.id, 1)}
-                className="min-w-[30px] min-h-[30px] rounded-lg text-white flex items-center justify-center hover:brightness-110 cursor-pointer"
+                className="w-6 h-6 rounded-md text-white flex items-center justify-center hover:brightness-110 cursor-pointer shrink-0"
                 style={{ backgroundColor: theme.primaryHex }}
               >
-                <Plus className="w-3.5 h-3.5" />
+                <Plus className="w-3 h-3" />
               </button>
             </div>
           ) : (
-            <button
-              type="button"
-              onClick={() => addToCart(item)}
-              className={`min-h-[36px] px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                isAdded
-                  ? 'bg-emerald-600 text-white'
-                  : 'text-white hover:brightness-110 shadow-xs'
-              }`}
-              style={!isAdded ? { backgroundColor: theme.primaryHex } : undefined}
-            >
-              {isAdded ? (
-                <CheckCircle2 className="w-3.5 h-3.5" />
+            <>
+              <div className={`text-[11px] sm:text-xs font-extrabold tabular-nums truncate ${theme.primaryTextClass}`}>
+                {formatMoney(unitPrice, currency, lang)}
+              </div>
+              {!item.available ? (
+                <span className="text-[10px] font-semibold text-slate-400 shrink-0">—</span>
               ) : (
-                <>
-                  <Plus className="w-3.5 h-3.5" style={{ color: theme.accentLightHex }} />
-                  <span>{lang === 'ar' ? 'أضف' : 'Add'}</span>
-                </>
+                <button
+                  type="button"
+                  aria-label={`${lang === 'ar' ? 'أضف' : 'Add'} ${shortName}`}
+                  onClick={() => addToCart(item)}
+                  className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center transition-all shrink-0 cursor-pointer active:scale-95 ${
+                    isAdded ? 'bg-emerald-600 text-white' : 'text-white hover:brightness-110 shadow-xs'
+                  }`}
+                  style={!isAdded ? { backgroundColor: theme.primaryHex } : undefined}
+                >
+                  {isAdded ? (
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                  ) : (
+                    <Plus className="w-3.5 h-3.5" style={{ color: theme.accentLightHex }} />
+                  )}
+                </button>
               )}
-            </button>
+            </>
           )}
         </div>
       </article>
@@ -1100,167 +1103,241 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
             )}
           </section>
 
-          {/* Horizontal Scrollable Category Chips / Pills */}
-          <section aria-label="Menu Categories">
-            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedCategory('all');
-                  setVisibleLimit(12);
-                }}
-                className={`min-h-[42px] px-3.5 rounded-full border text-xs sm:text-sm font-bold flex items-center gap-2 whitespace-nowrap shrink-0 transition-all cursor-pointer ${
-                  selectedCategory === 'all'
-                    ? 'text-white border-transparent shadow-sm'
-                    : 'bg-white border-slate-200 text-slate-700 hover:border-sky-300'
-                }`}
-                style={selectedCategory === 'all' ? { backgroundColor: theme.primaryHex } : undefined}
-              >
-                <span className="w-6 h-6 rounded-full overflow-hidden shrink-0 bg-sky-100">
-                  <img
-                    src={resolveAssetUrl(YACHT_HERO_IMAGE_PATH)}
-                    alt=""
-                    className="w-full h-full object-cover"
-                  />
-                </span>
-                <span>{t.allDrinksCard}</span>
-              </button>
-
-              {categories.map((cat) => {
-                const active = selectedCategory === cat.id;
-                const catThumb =
-                  cat.imageUrl?.trim() ||
-                  CATEGORY_THUMBNAILS[cat.id] ||
-                  items.find((i) => i.categoryId === cat.id && i.imageUrl)?.imageUrl ||
-                  '/freshly-images/ic_classic.webp';
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedCategory(cat.id);
-                      setVisibleLimit(200);
-                    }}
-                    className={`min-h-[42px] px-3.5 rounded-full border text-xs sm:text-sm font-bold flex items-center gap-2 whitespace-nowrap shrink-0 transition-all cursor-pointer ${
-                      active
-                        ? 'text-white border-transparent shadow-sm'
-                        : 'bg-white border-slate-200 text-slate-700 hover:border-sky-300'
-                    }`}
-                    style={active ? { backgroundColor: theme.primaryHex } : undefined}
-                  >
-                    <span className="w-6 h-6 rounded-full overflow-hidden shrink-0 bg-slate-100">
-                      <img
-                        src={resolveAssetUrl(catThumb)}
-                        alt=""
-                        loading="lazy"
-                        decoding="async"
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                    </span>
-                    <span>{getCategoryName(cat, lang)}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-
-          {/* Compact Daily Picks Horizontal Rail (when browsing All without search) */}
-          {selectedCategory === 'all' && !searchQuery.trim() && todaysOfferItems.length > 0 && (
-            <section className="space-y-3">
+          {/* CITY GO-Style Categories: Sleek Icon Grid on Home, Compact Strip When Filtered */}
+          {selectedCategory === 'all' && !searchQuery.trim() ? (
+            <section aria-label="Menu Categories" className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <h2 className={`text-base sm:text-lg font-extrabold flex items-center gap-1.5 ${theme.primaryTextClass}`}>
+                <h2 className={`text-sm sm:text-base font-extrabold ${theme.primaryTextClass}`}>
+                  {lang === 'ar' ? 'الأقسام' : 'Categories'}
+                  <span className="ms-1.5 text-xs font-medium text-slate-400 tabular-nums">
+                    · {groupedCategories.length}
+                  </span>
+                </h2>
+              </div>
+              <div className="grid grid-cols-4 sm:grid-cols-6 lg:grid-cols-7 gap-2 sm:gap-2.5">
+                {groupedCategories.map(({ category: cat, items: catItems }) => {
+                  const catThumb =
+                    cat.imageUrl?.trim() ||
+                    CATEGORY_THUMBNAILS[cat.id] ||
+                    catItems.find((i) => i.imageUrl)?.imageUrl ||
+                    '/freshly-images/ic_classic.webp';
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => selectCategoryAndScroll(cat.id)}
+                      className="group flex flex-col items-center gap-1.5 p-1.5 sm:p-2 rounded-2xl bg-white border border-slate-200/75 hover:border-sky-300 hover:shadow-sm transition-all cursor-pointer text-center"
+                    >
+                      <span className={`w-12 h-12 sm:w-14 sm:h-14 rounded-xl overflow-hidden shrink-0 ${theme.surfaceSoftBgClass} shadow-2xs`}>
+                        <img
+                          src={resolveAssetUrl(catThumb)}
+                          alt={getCategoryName(cat, lang)}
+                          loading="lazy"
+                          decoding="async"
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105"
+                        />
+                      </span>
+                      <span className={`text-[10.5px] sm:text-xs font-bold leading-tight line-clamp-1 w-full ${theme.primaryTextClass}`}>
+                        {getCategoryName(cat, lang)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          ) : (
+            <section aria-label="Menu Categories">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+                <button
+                  type="button"
+                  onClick={() => setSelectedCategory('all')}
+                  className={`min-h-[38px] px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+                    selectedCategory === 'all'
+                      ? 'text-white border-transparent shadow-xs'
+                      : 'bg-white border-slate-200 text-slate-700 hover:border-sky-300'
+                  }`}
+                  style={selectedCategory === 'all' ? { backgroundColor: theme.primaryHex } : undefined}
+                >
+                  <span>{t.allDrinksCard}</span>
+                </button>
+
+                {groupedCategories.map(({ category: cat, items: catItems }) => {
+                  const active = selectedCategory === cat.id;
+                  const catThumb =
+                    cat.imageUrl?.trim() ||
+                    CATEGORY_THUMBNAILS[cat.id] ||
+                    catItems.find((i) => i.imageUrl)?.imageUrl ||
+                    '/freshly-images/ic_classic.webp';
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setSelectedCategory(cat.id)}
+                      className={`min-h-[38px] px-2.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+                        active
+                          ? 'text-white border-transparent shadow-xs'
+                          : 'bg-white border-slate-200 text-slate-700 hover:border-sky-300'
+                      }`}
+                      style={active ? { backgroundColor: theme.primaryHex } : undefined}
+                    >
+                      <span className="w-5 h-5 rounded-md overflow-hidden shrink-0 bg-slate-100">
+                        <img
+                          src={resolveAssetUrl(catThumb)}
+                          alt=""
+                          loading="lazy"
+                          decoding="async"
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      </span>
+                      <span>{getCategoryName(cat, lang)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {/* Compact Daily Picks Horizontal Rail */}
+          {selectedCategory === 'all' && !searchQuery.trim() && todaysOfferItems.length > 0 && (
+            <section className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className={`text-sm sm:text-base font-extrabold flex items-center gap-1.5 ${theme.primaryTextClass}`}>
                   <Sparkles className="w-4 h-4 shrink-0" style={{ color: theme.accentHex }} />
                   <span>{dailyPicksTitle}</span>
                 </h2>
                 <button
                   type="button"
                   onClick={() => onChangeSubView('offers')}
-                  className="text-xs font-bold hover:underline cursor-pointer"
+                  className="text-xs font-bold hover:underline inline-flex items-center gap-0.5 cursor-pointer"
                   style={{ color: theme.secondaryHex }}
                 >
-                  {seeAllLabel}
+                  <span>{seeAllLabel}</span>
+                  {isRtl ? <ChevronLeft className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
                 </button>
               </div>
-              <div className="flex gap-3 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-1 -mx-3.5 px-3.5 sm:mx-0 sm:px-0">
-                {todaysOfferItems.slice(0, 6).map((item) =>
+              <div className="flex gap-2 sm:gap-2.5 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-1 -mx-3.5 px-3.5 sm:mx-0 sm:px-0">
+                {todaysOfferItems.slice(0, 8).map((item) =>
                   renderProductCard(item, { compact: true, badge: t.specialOfferLabel })
                 )}
               </div>
             </section>
           )}
 
-          {/* Full Interactive Menu Product Grid */}
-          <section id="coastal-menu" className="space-y-3.5 scroll-mt-20">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <h2 className={`text-base sm:text-lg font-extrabold truncate ${theme.primaryTextClass}`}>
-                  {(() => {
-                    if (selectedCategory === 'all') return t.ourMenuTitle;
-                    const matched = categories.find((c) => c.id === selectedCategory);
-                    return matched ? getCategoryName(matched, lang) : t.ourMenuTitle;
-                  })()}
-                </h2>
-                <span className="text-xs font-semibold text-slate-500 tabular-nums shrink-0">
-                  ({filteredItems.length})
-                </span>
-              </div>
-              {selectedCategory !== 'all' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedCategory('all');
-                    setVisibleLimit(12);
-                  }}
-                  className="text-xs font-bold cursor-pointer hover:underline shrink-0"
-                  style={{ color: theme.secondaryHex }}
-                >
-                  {t.allDrinksCard}
-                </button>
-              )}
-            </div>
+          {/* Organized Menu: Grouped by Category Sections on Home, Full Compact Grid when Filtered/Searching */}
+          <div id="coastal-menu" className="scroll-mt-20">
+            {selectedCategory === 'all' && !searchQuery.trim() ? (
+              <div className="space-y-5">
+                {groupedCategories.map(({ category: cat, items: catItems }) => {
+                  const catThumb =
+                    cat.imageUrl?.trim() ||
+                    CATEGORY_THUMBNAILS[cat.id] ||
+                    catItems.find((i) => i.imageUrl)?.imageUrl ||
+                    '/freshly-images/ic_classic.webp';
+                  return (
+                    <section key={`sec_${cat.id}`} className="space-y-2.5 pt-1 border-t border-slate-200/60 first:border-t-0 first:pt-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => selectCategoryAndScroll(cat.id)}
+                          className="flex items-center gap-2 min-w-0 cursor-pointer text-start group"
+                        >
+                          <span className={`w-6 h-6 rounded-lg overflow-hidden shrink-0 ${theme.surfaceSoftBgClass}`}>
+                            <img
+                              src={resolveAssetUrl(catThumb)}
+                              alt=""
+                              loading="lazy"
+                              decoding="async"
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          </span>
+                          <h2 className={`text-sm sm:text-base font-extrabold truncate group-hover:underline ${theme.primaryTextClass}`}>
+                            {getCategoryName(cat, lang)}
+                          </h2>
+                          <span className="text-xs font-medium text-slate-400 tabular-nums shrink-0">
+                            · {catItems.length}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => selectCategoryAndScroll(cat.id)}
+                          className="text-xs font-bold hover:underline inline-flex items-center gap-0.5 cursor-pointer shrink-0 whitespace-nowrap"
+                          style={{ color: theme.secondaryHex }}
+                        >
+                          <span>{seeAllLabel}</span>
+                          {isRtl ? <ChevronLeft className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                        </button>
+                      </div>
 
-            {filteredItems.length === 0 ? (
-              <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-2">
-                <Search className="w-8 h-8 text-slate-300 mx-auto" />
-                <div className="text-sm font-bold text-slate-700">
-                  {lang === 'ar' ? 'لا توجد أصناف مطابقة للبحث' : 'No matching drinks found'}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchQuery('');
-                    setSelectedCategory('all');
-                  }}
-                  className="text-xs font-bold hover:underline cursor-pointer"
-                  style={{ color: theme.secondaryHex }}
-                >
-                  {lang === 'ar' ? 'عرض جميع الأصناف' : 'Show all drinks'}
-                </button>
+                      <div className="flex gap-2 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-1 -mx-3.5 px-3.5 sm:mx-0 sm:px-0 sm:grid sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 sm:gap-2.5">
+                        {catItems.slice(0, 6).map((item) =>
+                          renderProductCard(item, { railGrid: true, keyPrefix: `sec_${cat.id}` })
+                        )}
+                      </div>
+                    </section>
+                  );
+                })}
               </div>
             ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
-                {(searchQuery.trim() ? filteredItems : filteredItems.slice(0, visibleLimit)).map((item) =>
-                  renderProductCard(item)
-                )}
-              </div>
-            )}
+              <section className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <h2 className={`text-sm sm:text-base font-extrabold truncate ${theme.primaryTextClass}`}>
+                      {(() => {
+                        if (selectedCategory === 'all') return t.ourMenuTitle;
+                        const matched = categories.find((c) => c.id === selectedCategory);
+                        return matched ? getCategoryName(matched, lang) : t.ourMenuTitle;
+                      })()}
+                    </h2>
+                    <span className="text-xs font-medium text-slate-400 tabular-nums shrink-0">
+                      · {filteredItems.length}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedCategory('all');
+                      setSearchQuery('');
+                    }}
+                    className="text-xs font-bold cursor-pointer hover:underline shrink-0"
+                    style={{ color: theme.secondaryHex }}
+                  >
+                    {lang === 'ar' ? 'كل الأقسام' : 'All categories'}
+                  </button>
+                </div>
 
-            {!searchQuery.trim() && filteredItems.length > visibleLimit && (
-              <div className="pt-4 flex justify-center">
-                <button
-                  type="button"
-                  onClick={() => setVisibleLimit((prev) => prev + 18)}
-                  className="min-h-[44px] px-7 rounded-2xl bg-white border border-slate-200 text-sm font-bold hover:border-sky-300 hover:bg-sky-50/50 transition-all cursor-pointer shadow-2xs"
-                  style={{ color: theme.primaryHex }}
-                >
-                  {lang === 'ar'
-                    ? `عرض المزيد (${filteredItems.length - visibleLimit})`
-                    : `Show more (${filteredItems.length - visibleLimit})`}
-                </button>
-              </div>
+                {filteredItems.length === 0 ? (
+                  <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-2">
+                    <Search className="w-8 h-8 text-slate-300 mx-auto" />
+                    <div className="text-sm font-bold text-slate-700">
+                      {lang === 'ar' ? 'لا توجد أصناف مطابقة للبحث' : 'No matching drinks found'}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchQuery('');
+                        setSelectedCategory('all');
+                      }}
+                      className="text-xs font-bold hover:underline cursor-pointer"
+                      style={{ color: theme.secondaryHex }}
+                    >
+                      {lang === 'ar' ? 'عرض جميع الأصناف' : 'Show all drinks'}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-2 sm:gap-2.5">
+                    {filteredItems.map((item) =>
+                      renderProductCard(item, {
+                        showCategory: Boolean(searchQuery.trim() && selectedCategory === 'all'),
+                      })
+                    )}
+                  </div>
+                )}
+              </section>
             )}
-          </section>
+          </div>
 
           {renderFloatingCartBar()}
         </div>
@@ -1345,7 +1422,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
             </div>
           )}
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
+          <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-2 sm:gap-2.5">
             {todaysOfferItems.map((item) => renderProductCard(item, { badge: t.specialOfferLabel }))}
           </div>
 
@@ -1716,12 +1793,22 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 overflow-y-auto">
           <div className="w-full max-w-2xl bg-white rounded-3xl border-2 border-sky-200 shadow-2xl overflow-hidden my-auto max-h-[90vh] flex flex-col">
             <div className="relative h-56 sm:h-64 bg-sky-100 shrink-0">
-              <img
-                src={resolveAssetUrl(selectedItem.imageUrl)}
-                alt={getItemName(selectedItem, lang)}
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover"
-              />
+              {selectedItem.imageUrl && !failedImages[selectedItem.id] ? (
+                <img
+                  src={resolveAssetUrl(selectedItem.imageUrl)}
+                  alt={getItemName(selectedItem, lang)}
+                  referrerPolicy="no-referrer"
+                  onError={() =>
+                    setFailedImages((prev) => (prev[selectedItem.id] ? prev : { ...prev, [selectedItem.id]: true }))
+                  }
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className={`w-full h-full flex flex-col items-center justify-center ${theme.primaryTextClass} opacity-60 gap-2`}>
+                  <Waves className="w-10 h-10" />
+                  <span className="text-sm font-bold">{getItemName(selectedItem, lang)}</span>
+                </div>
+              )}
               <button
                 type="button"
                 onClick={() => setSelectedItem(null)}

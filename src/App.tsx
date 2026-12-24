@@ -830,73 +830,77 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
       }
     );
 
-    const unsubOrderAudio = onSnapshot(
-      doc(db, 'cafe_settings', 'order_audio'),
-      (snap) => {
-        if (!snap.exists()) return;
-        const data = snap.data() as { audioDataUrl?: string; audioName?: string };
-        remoteOrderAudioRef.current = {
-          dataUrl: typeof data.audioDataUrl === 'string' ? data.audioDataUrl : '',
-          name: typeof data.audioName === 'string' ? data.audioName : '',
-        };
-        if (remoteOrderAudioRef.current.dataUrl) {
-          const syncedEntry: SavedCustomRingtone = {
-            id: 'cloud_order_active',
-            name: remoteOrderAudioRef.current.name || 'نغمة الطلبات المخصصة',
-            dataUrl: remoteOrderAudioRef.current.dataUrl,
-            target: 'order',
-            createdAtMs: Date.now(),
-          };
-          setCustomRingtones((prev) => {
-            if (prev.some((x) => x.target === 'order' && x.dataUrl === syncedEntry.dataUrl)) {
-              return prev;
+    const unsubOrderAudio = isAdminApp
+      ? onSnapshot(
+          doc(db, 'cafe_settings', 'order_audio'),
+          (snap) => {
+            if (!snap.exists()) return;
+            const data = snap.data() as { audioDataUrl?: string; audioName?: string };
+            remoteOrderAudioRef.current = {
+              dataUrl: typeof data.audioDataUrl === 'string' ? data.audioDataUrl : '',
+              name: typeof data.audioName === 'string' ? data.audioName : '',
+            };
+            if (remoteOrderAudioRef.current.dataUrl) {
+              const syncedEntry: SavedCustomRingtone = {
+                id: 'cloud_order_active',
+                name: remoteOrderAudioRef.current.name || 'نغمة الطلبات المخصصة',
+                dataUrl: remoteOrderAudioRef.current.dataUrl,
+                target: 'order',
+                createdAtMs: Date.now(),
+              };
+              setCustomRingtones((prev) => {
+                if (prev.some((x) => x.target === 'order' && x.dataUrl === syncedEntry.dataUrl)) {
+                  return prev;
+                }
+                const merged = mergeRingtoneLists(prev, [syncedEntry]);
+                customRingtonesRef.current = merged;
+                void saveAllRingtonesToIdb(merged);
+                return merged;
+              });
             }
-            const merged = mergeRingtoneLists(prev, [syncedEntry]);
-            customRingtonesRef.current = merged;
-            void saveAllRingtonesToIdb(merged);
-            return merged;
-          });
-        }
-        if (
-          savingSettingsRef.current ||
-          getOfflineQueue().some((a) => a.type === 'settings') ||
-          (!snap.metadata.hasPendingWrites &&
-            (settingsWriteFailedRef.current || Date.now() - lastLocalSettingsSaveAtRef.current < 8000))
-        ) {
-          return;
-        }
-        setSettings((prev) => ({
-          ...prev,
-          orderAlertToneDataUrl: remoteOrderAudioRef.current?.dataUrl || '',
-          orderAlertToneName: remoteOrderAudioRef.current?.name || prev.orderAlertToneName || '',
-        }));
-      },
-      (err) => {
-        console.warn('Order audio listener fallback:', err.message);
-      }
-    );
+            if (
+              savingSettingsRef.current ||
+              getOfflineQueue().some((a) => a.type === 'settings') ||
+              (!snap.metadata.hasPendingWrites &&
+                (settingsWriteFailedRef.current || Date.now() - lastLocalSettingsSaveAtRef.current < 8000))
+            ) {
+              return;
+            }
+            setSettings((prev) => ({
+              ...prev,
+              orderAlertToneDataUrl: remoteOrderAudioRef.current?.dataUrl || '',
+              orderAlertToneName: remoteOrderAudioRef.current?.name || prev.orderAlertToneName || '',
+            }));
+          },
+          (err) => {
+            console.warn('Order audio listener fallback:', err.message);
+          }
+        )
+      : () => {};
 
-    const unsubRingtoneLibrary = onSnapshot(
-      doc(db, 'cafe_settings', 'ringtone_library'),
-      (snap) => {
-        if (!snap.exists()) return;
-        const data = snap.data() as { tones?: SavedCustomRingtone[] };
-        if (!Array.isArray(data.tones)) return;
-        const validCloudTones = data.tones.filter(
-          (t) => t && t.id && t.name && t.dataUrl && (t.target === 'promo' || t.target === 'order')
-        );
-        if (validCloudTones.length === 0) return;
-        setCustomRingtones((prev) => {
-          const merged = mergeRingtoneLists(prev, validCloudTones);
-          customRingtonesRef.current = merged;
-          void saveAllRingtonesToIdb(merged);
-          return merged;
-        });
-      },
-      (err) => {
-        console.warn('Ringtone library listener fallback:', err.message);
-      }
-    );
+    const unsubRingtoneLibrary = isAdminApp
+      ? onSnapshot(
+          doc(db, 'cafe_settings', 'ringtone_library'),
+          (snap) => {
+            if (!snap.exists()) return;
+            const data = snap.data() as { tones?: SavedCustomRingtone[] };
+            if (!Array.isArray(data.tones)) return;
+            const validCloudTones = data.tones.filter(
+              (t) => t && t.id && t.name && t.dataUrl && (t.target === 'promo' || t.target === 'order')
+            );
+            if (validCloudTones.length === 0) return;
+            setCustomRingtones((prev) => {
+              const merged = mergeRingtoneLists(prev, validCloudTones);
+              customRingtonesRef.current = merged;
+              void saveAllRingtonesToIdb(merged);
+              return merged;
+            });
+          },
+          (err) => {
+            console.warn('Ringtone library listener fallback:', err.message);
+          }
+        )
+      : () => {};
 
     const unsubCats = onSnapshot(
       query(collection(db, 'menu_categories'), where('sortOrder', '>=', 0), orderBy('sortOrder', 'asc')),
@@ -967,7 +971,7 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
       unsubReviews();
       unsubDeals();
     };
-  }, [networkMode]);
+  }, [networkMode, isAdminApp]);
 
   // Single Active Order Tracker Listener (No Login Needed via get by ID)
   useEffect(() => {

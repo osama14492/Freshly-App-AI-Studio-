@@ -17,13 +17,16 @@ export function resolveAssetUrl(url?: string): string {
     return trimmed;
   }
   const base = import.meta.env.BASE_URL || '/';
+  let resolved = trimmed;
   if (trimmed.startsWith('/')) {
-    if (base !== '/' && trimmed.startsWith(base)) {
-      return trimmed;
+    if (base === '/' || !trimmed.startsWith(base)) {
+      resolved = `${base}${trimmed.slice(1)}`;
     }
-    return `${base}${trimmed.slice(1)}`;
   }
-  return trimmed;
+  if (resolved.includes('/freshly-images/') && !resolved.includes('?')) {
+    resolved = `${resolved}?v=20261224n`;
+  }
+  return resolved;
 }
 
 export function getCategoryName(cat: MenuCategory, lang: Language): string {
