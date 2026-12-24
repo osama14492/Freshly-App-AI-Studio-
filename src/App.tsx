@@ -7,6 +7,7 @@ import {
   getDoc,
   getDocs,
   getDocsFromServer,
+  limit,
   onSnapshot,
   orderBy,
   query,
@@ -17,6 +18,13 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
+import {
+  loadLocalMenuExperience,
+  MenuExperienceConfig,
+  normalizeMenuExperience,
+  saveLocalMenuExperience,
+  sortCategoriesByPriority,
+} from './utils/menuExperienceConfig';
 import {
   clearRememberedStaff,
   enqueueOfflineAction,
@@ -245,11 +253,20 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
   const [bridgeBusy, setBridgeBusy] = useState(false);
   const [bridgeErr, setBridgeErr] = useState<string | null>(null);
 
-  const [lang, setLang] = useState<Language>(() => {
+  const [lang, setLangState] = useState<Language>(() => {
+    const urlLang = params.get('lang')?.trim().toLowerCase();
+    if (urlLang && ['ar', 'en', 'fr', 'de', 'ru'].includes(urlLang)) {
+      safeSetStorage('bluewave_lang', urlLang);
+      return urlLang as Language;
+    }
     const saved = safeGetStorage('bluewave_lang');
     if (saved && ['ar', 'en', 'fr', 'de', 'ru'].includes(saved)) return saved as Language;
-    return 'ar';
+    return 'en';
   });
+  const setLang = (next: Language) => {
+    safeSetStorage('bluewave_lang', next);
+    setLangState(next);
+  };
   const [currency, setCurrency] = useState<Currency>(() => {
     const saved = safeGetStorage('bluewave_currency');
     if (saved && ['EGP', 'EUR', 'USD'].includes(saved)) return saved as Currency;
@@ -301,7 +318,7 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
   const snap0 = initialSnapshotRef.current;
   const [settings, setSettings] = useState<CafeSettings>(() => snap0?.settings || DEFAULT_SETTINGS);
   const [categories, setCategories] = useState<MenuCategory[]>(() =>
-    snap0?.categories?.length ? snap0.categories : INITIAL_CATEGORIES
+    sortCategoriesByPriority(snap0?.categories?.length ? snap0.categories : INITIAL_CATEGORIES)
   );
   const [items, setItems] = useState<MenuItem[]>(() =>
     snap0?.items?.length ? snap0.items : INITIAL_MENU_ITEMS
@@ -334,10 +351,15 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
   const [cartCount, setCartCount] = useState(0);
   const [openCartSignal, setOpenCartSignal] = useState(0);
   const [openQrSignal, setOpenQrSignal] = useState(0);
+  const [openMoodSignal, setOpenMoodSignal] = useState(0);
+  const [openTrackSignal, setOpenTrackSignal] = useState(0);
   const [customerSearchOpen, setCustomerSearchOpen] = useState(false);
   const [menuModalOpen, setMenuModalOpen] = useState(false);
   const [closeModalSignal, setCloseModalSignal] = useState(0);
   const [pendingSyncCount, setPendingSyncCount] = useState<number>(() => getOfflineQueue().length);
+  const [menuExperience, setMenuExperience] = useState<MenuExperienceConfig>(() => loadLocalMenuExperience());
+  const [newOrderIds, setNewOrderIds] = useState<string[]>([]);
+  const [unreadOrdersCount, setUnreadOrdersCount] = useState(0);
 
   const seenOrderIdsRef = useRef<Set<string>>(new Set());
   const initialOrdersLoadedRef = useRef<boolean>(false);
@@ -543,12 +565,11 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
   tRef.current = t;
   settingsRef.current = settings;
 
-  // Sync HTML dir/lang
+  // Sync HTML dir/lang (persisted only when user explicitly switches or passes ?lang=)
   useEffect(() => {
     const meta = LANGUAGE_META[lang];
     document.documentElement.lang = lang;
     document.documentElement.dir = meta.dir;
-    safeSetStorage('bluewave_lang', lang);
   }, [lang]);
 
   useEffect(() => {
@@ -578,8 +599,11 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
 
   // Startup connection check & Auth listener (supports pre-created Staff Invites + Offline Remembered Staff)
   useEffect(() => {
+    let connTimer: ReturnType<typeof setTimeout> | null = null;
     if (networkMode !== 'lan') {
-      testConnection();
+      connTimer = setTimeout(() => {
+        void testConnection();
+      }, 800);
     }
     const unsubAuth = onAuthStateChanged(auth, async (u) => {
       setUser(u);
@@ -684,7 +708,10 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
         setStaffPermissions(null);
       }
     });
-    return () => unsubAuth();
+    return () => {
+      if (connTimer) clearTimeout(connTimer);
+      unsubAuth();
+    };
   }, [networkMode]);
 
   // Persist local full snapshot continuously (debounced) so offline startup retains all prices, settings & records
@@ -784,51 +811,83 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
       }
     );
 
-    const unsubPromoAudio = onSnapshot(
-      doc(db, 'cafe_settings', 'promo_audio'),
-      (snap) => {
-        if (!snap.exists()) return;
-        const data = snap.data() as { audioDataUrl?: string; audioName?: string };
-        remotePromoAudioRef.current = {
-          dataUrl: typeof data.audioDataUrl === 'string' ? data.audioDataUrl : '',
-          name: typeof data.audioName === 'string' ? data.audioName : '',
+    const applyPromoAudioData = (
+      data: { audioDataUrl?: string; audioName?: string },
+      hasPendingWrites = false
+    ) => {
+      remotePromoAudioRef.current = {
+        dataUrl: typeof data.audioDataUrl === 'string' ? data.audioDataUrl : '',
+        name: typeof data.audioName === 'string' ? data.audioName : '',
+      };
+      if (remotePromoAudioRef.current.dataUrl) {
+        const syncedEntry: SavedCustomRingtone = {
+          id: 'cloud_promo_active',
+          name: remotePromoAudioRef.current.name || 'نغمة الإعلان المخصصة',
+          dataUrl: remotePromoAudioRef.current.dataUrl,
+          target: 'promo',
+          createdAtMs: Date.now(),
         };
-        if (remotePromoAudioRef.current.dataUrl) {
-          const syncedEntry: SavedCustomRingtone = {
-            id: 'cloud_promo_active',
-            name: remotePromoAudioRef.current.name || 'نغمة الإعلان المخصصة',
-            dataUrl: remotePromoAudioRef.current.dataUrl,
-            target: 'promo',
-            createdAtMs: Date.now(),
-          };
-          setCustomRingtones((prev) => {
-            if (prev.some((x) => x.target === 'promo' && x.dataUrl === syncedEntry.dataUrl)) {
-              return prev;
-            }
-            const merged = mergeRingtoneLists(prev, [syncedEntry]);
-            customRingtonesRef.current = merged;
-            void saveAllRingtonesToIdb(merged);
-            return merged;
-          });
-        }
-        if (
-          savingSettingsRef.current ||
-          getOfflineQueue().some((a) => a.type === 'settings') ||
-          (!snap.metadata.hasPendingWrites &&
-            (settingsWriteFailedRef.current || Date.now() - lastLocalSettingsSaveAtRef.current < 8000))
-        ) {
-          return;
-        }
-        setSettings((prev) => ({
-          ...prev,
-          promoAdAudioDataUrl: remotePromoAudioRef.current?.dataUrl || '',
-          promoAdAudioName: remotePromoAudioRef.current?.name || prev.promoAdAudioName || '',
-        }));
-      },
-      (err) => {
-        console.warn('Promo audio listener fallback:', err.message);
+        setCustomRingtones((prev) => {
+          if (prev.some((x) => x.target === 'promo' && x.dataUrl === syncedEntry.dataUrl)) {
+            return prev;
+          }
+          const merged = mergeRingtoneLists(prev, [syncedEntry]);
+          customRingtonesRef.current = merged;
+          void saveAllRingtonesToIdb(merged);
+          return merged;
+        });
       }
-    );
+      if (
+        savingSettingsRef.current ||
+        getOfflineQueue().some((a) => a.type === 'settings') ||
+        (!hasPendingWrites &&
+          (settingsWriteFailedRef.current || Date.now() - lastLocalSettingsSaveAtRef.current < 8000))
+      ) {
+        return;
+      }
+      setSettings((prev) => ({
+        ...prev,
+        promoAdAudioDataUrl: remotePromoAudioRef.current?.dataUrl || '',
+        promoAdAudioName: remotePromoAudioRef.current?.name || prev.promoAdAudioName || '',
+      }));
+    };
+
+    let promoAudioTimer: ReturnType<typeof setTimeout> | null = null;
+    let promoAudioCancelled = false;
+    const unsubPromoAudio = isAdminApp
+      ? onSnapshot(
+          doc(db, 'cafe_settings', 'promo_audio'),
+          (snap) => {
+            if (!snap.exists()) return;
+            applyPromoAudioData(
+              snap.data() as { audioDataUrl?: string; audioName?: string },
+              snap.metadata.hasPendingWrites
+            );
+          },
+          (err) => {
+            console.warn('Promo audio listener fallback:', err.message);
+          }
+        )
+      : (() => {
+          promoAudioTimer = setTimeout(() => {
+            getDoc(doc(db, 'cafe_settings', 'promo_audio'))
+              .then((snap) => {
+                if (promoAudioCancelled || !snap.exists()) return;
+                applyPromoAudioData(
+                  snap.data() as { audioDataUrl?: string; audioName?: string },
+                  false
+                );
+              })
+              .catch((err: unknown) => {
+                const msg = err instanceof Error ? err.message : String(err);
+                console.warn('Promo audio fetch fallback:', msg);
+              });
+          }, 1500);
+          return () => {
+            promoAudioCancelled = true;
+            if (promoAudioTimer) clearTimeout(promoAudioTimer);
+          };
+        })();
 
     const unsubOrderAudio = isAdminApp
       ? onSnapshot(
@@ -902,11 +961,25 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
         )
       : () => {};
 
+    const unsubMenuExp = onSnapshot(
+      doc(db, 'cafe_settings', 'menu_experience'),
+      (snap) => {
+        if (snap.exists()) {
+          const normalized = normalizeMenuExperience(snap.data());
+          setMenuExperience(normalized);
+          saveLocalMenuExperience(normalized);
+        }
+      },
+      (err) => {
+        console.warn('Menu experience listener fallback:', err.message);
+      }
+    );
+
     const unsubCats = onSnapshot(
       query(collection(db, 'menu_categories'), where('sortOrder', '>=', 0), orderBy('sortOrder', 'asc')),
       (snap) => {
         if (!snap.empty) {
-          setCategories(snap.docs.map((d) => ({ ...(d.data() as MenuCategory), id: d.id })));
+          setCategories(sortCategoriesByPriority(snap.docs.map((d) => ({ ...(d.data() as MenuCategory), id: d.id }))));
         }
       },
       (err) => {
@@ -966,6 +1039,7 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
       unsubPromoAudio();
       unsubOrderAudio();
       unsubRingtoneLibrary();
+      unsubMenuExp();
       unsubCats();
       unsubItems();
       unsubReviews();
@@ -1016,8 +1090,9 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
     }
 
     const unsubOrders = onSnapshot(
-      query(collection(db, 'orders'), orderBy('createdAt', 'desc')),
+      query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(100)),
       (snap) => {
+        const receivedAtMs = Date.now();
         const cloudList = snap.docs.map((d) => ({ ...(d.data() as CafeOrder), id: d.id }));
         const liveSettings = settingsRef.current;
         const liveT = tRef.current;
@@ -1025,10 +1100,19 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
           cloudList.forEach((o) => seenOrderIdsRef.current.add(o.id));
           initialOrdersLoadedRef.current = true;
         } else {
+          const freshIds: string[] = [];
           for (const o of cloudList) {
             if (!seenOrderIdsRef.current.has(o.id)) {
               seenOrderIdsRef.current.add(o.id);
+              const createdMs =
+                typeof o.createdAt === 'object' && o.createdAt && 'toMillis' in (o.createdAt as { toMillis?: () => number })
+                  ? (o.createdAt as { toMillis: () => number }).toMillis()
+                  : Date.parse(String(o.createdAt || ''));
+              if (Number.isFinite(createdMs)) {
+                console.info('[FRESHLY Sync] Cashier received order', o.orderNumber, 'latency:', `${Math.max(0, receivedAtMs - createdMs)}ms`);
+              }
               if (o.status === 'pending') {
+                freshIds.push(o.id);
                 if (liveSettings.soundAlertsEnabled) {
                   playOrderAlertChime('new_order', liveSettings.orderAlertTone, liveSettings.orderAlertToneDataUrl);
                 }
@@ -1042,6 +1126,13 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
                 showToast(`New Order #${o.orderNumber} (${liveT.roomLabel} ${o.tableNumber})`);
               }
             }
+          }
+          if (freshIds.length > 0) {
+            setUnreadOrdersCount((c) => c + freshIds.length);
+            setNewOrderIds((prev) => Array.from(new Set([...freshIds, ...prev])).slice(0, 20));
+            window.setTimeout(() => {
+              setNewOrderIds((prev) => prev.filter((id) => !freshIds.includes(id)));
+            }, 15000);
           }
         }
         // Preserve any queued/LAN-only orders not yet confirmed in Cloud snapshot
@@ -1060,6 +1151,17 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
         console.warn('Orders listener error:', err.message);
       }
     );
+
+    const handleOnlineReconnect = () => {
+      console.info('[FRESHLY Sync] Network reconnected — resyncing recent orders');
+      getDocsFromServer(query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(100)))
+        .then((snap) => {
+          const list = snap.docs.map((d) => ({ ...(d.data() as CafeOrder), id: d.id }));
+          setOrders(list);
+        })
+        .catch(() => {});
+    };
+    window.addEventListener('online', handleOnlineReconnect);
 
     const unsubInv = onSnapshot(
       collection(db, 'inventory'),
@@ -1193,6 +1295,7 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
 
     return () => {
       unsubOrders();
+      window.removeEventListener('online', handleOnlineReconnect);
       unsubInv();
       unsubShifts();
       unsubBackups();
@@ -1898,10 +2001,10 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
       return;
     }
     try {
-      const q = query(collection(db, 'orders'), orderBy('createdAt', 'desc'));
+      const q = query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(100));
       let snap;
       try {
-        snap = await withNetworkTimeout(getDocsFromServer(q), 3500);
+        snap = await withNetworkTimeout(getDocsFromServer(q), 8000);
       } catch {
         snap = await getDocs(q);
       }
@@ -1932,8 +2035,13 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
     discountPercent: number;
     promoCode: string;
     visaSubMode?: 'online_gateway' | 'nfc_at_table';
+    idempotencyKey?: string;
   }): Promise<CafeOrder | null> => {
-    const orderId = `ord_${Date.now()}_${Math.floor(100 + Math.random() * 900)}`;
+    const submitStartMs = Date.now();
+    const cleanKey = payload.idempotencyKey && /^[a-zA-Z0-9_-]{6,64}$/.test(payload.idempotencyKey)
+      ? payload.idempotencyKey
+      : `ord_${submitStartMs}_${Math.floor(100 + Math.random() * 900)}`;
+    const orderId = cleanKey;
     const orderNumber = `FR-${String(Math.floor(1000 + Math.random() * 9000))}`;
     const safeTable = (payload.tableNumber.trim() || '1').slice(0, 24);
     const safeAlias = (payload.customerAlias.trim() || `Room ${safeTable}`).slice(0, 60);
@@ -2024,14 +2132,21 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
       updatedAt: new Date().toISOString(),
     };
 
-    // In Hybrid / LAN mode, push to LAN Hub immediately (<20ms) so Cashier/Kitchen gets the order even without internet!
+    // Parallelize LAN Hub push with atomic Firestore write so neither blocks the other
     let sentOverLan = false;
-    if (activeLanBase && networkMode !== 'cloud') {
-      sentOverLan = await postLanOrder({ ...localOrder, cloudSynced: false }, activeLanBase);
-    }
+    const lanPromise: Promise<boolean> =
+      activeLanBase && networkMode !== 'cloud'
+        ? postLanOrder({ ...localOrder, cloudSynced: false }, activeLanBase)
+            .then((ok) => {
+              sentOverLan = ok;
+              return ok;
+            })
+            .catch(() => false)
+        : Promise.resolve(false);
 
     let queuedLocally = !canUseCloud;
     if (!canUseCloud) {
+      await lanPromise;
       const nextQ = enqueueOfflineAction({
         id: orderId,
         type: 'order',
@@ -2041,11 +2156,17 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
       setPendingSyncCount(nextQ.length);
     } else {
       try {
-        await withNetworkTimeout(setDoc(doc(db, 'orders', orderId), firestorePayload), 3500);
-        if (sentOverLan && activeLanBase) {
-          markLanRecordsSynced({ orderIds: [orderId] }, activeLanBase).catch(() => {});
+        await withNetworkTimeout(setDoc(doc(db, 'orders', orderId), firestorePayload), 8000);
+        console.info('[FRESHLY Sync] Order write ack', orderNumber, 'elapsed:', `${Date.now() - submitStartMs}ms`);
+        if (activeLanBase && networkMode !== 'cloud') {
+          lanPromise.then((ok) => {
+            if (ok && activeLanBase) {
+              markLanRecordsSynced({ orderIds: [orderId] }, activeLanBase).catch(() => {});
+            }
+          });
         }
       } catch (err) {
+        await lanPromise;
         if (isNetworkFailure(err) || sentOverLan) {
           queuedLocally = true;
           const nextQ = enqueueOfflineAction({
@@ -2132,6 +2253,37 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
         lang === 'ar'
           ? 'تعذر البحث برقم الفاتورة القصير (#FR-) بدون تسجيل دخول، استخدم معرف التتبع أو امسح QR الفاتورة.'
           : 'Order not found. Use the full tracking ID or scan the receipt QR.'
+      );
+    }
+  };
+
+  const handleSaveMenuExperience = async (next: MenuExperienceConfig) => {
+    const normalized = normalizeMenuExperience(next);
+    setMenuExperience(normalized);
+    saveLocalMenuExperience(normalized);
+    if (!canUseCloud) {
+      showToast(langRef.current === 'ar' ? 'تم حفظ الإعدادات محلياً' : 'Menu experience saved locally');
+      return;
+    }
+    try {
+      await withNetworkTimeout(
+        setDoc(doc(db, 'cafe_settings', 'menu_experience'), {
+          ...normalized,
+          updatedAt: serverTimestamp(),
+        }),
+        8000
+      );
+      showToast(
+        langRef.current === 'ar'
+          ? 'تم حفظ البانرات وشريط الإعلانات والمزاج في السحابة'
+          : 'Banners, ticker & mood picker saved to cloud'
+      );
+    } catch (err) {
+      console.warn('Menu experience cloud save fallback:', err instanceof Error ? err.message : String(err));
+      showToast(
+        langRef.current === 'ar'
+          ? 'تم الحفظ محلياً (سيتم المزامنة لاحقاً)'
+          : 'Saved locally (cloud sync pending)'
       );
     }
   };
@@ -5207,8 +5359,42 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
               ))}
             </nav>
 
-            {/* Compact Right Utility Actions: Search, Cart w/ Badge, Language Toggle */}
+            {/* Compact Right Utility Actions: Mood, Track Order, Search, Cart w/ Badge, Language Toggle */}
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              {menuExperience.moodPicker.enabled && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (route !== 'menu') navigateTo('menu');
+                    setOpenMoodSignal((n) => n + 1);
+                  }}
+                  className="min-h-[38px] px-2.5 rounded-xl bg-[#FCE588] text-[#05384C] text-[11px] font-extrabold inline-flex items-center gap-1 hover:brightness-105 transition-all cursor-pointer shrink-0"
+                >
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">
+                    {lang === 'ar' ? 'مزاجك؟' : lang === 'fr' ? 'Envie ?' : lang === 'de' ? 'Vibe?' : lang === 'ru' ? 'Вкус?' : 'Mood'}
+                  </span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                aria-label={t.trackOrderTitle}
+                onClick={() => {
+                  if (route === 'support') navigateTo('menu');
+                  setOpenTrackSignal((n) => n + 1);
+                }}
+                className="relative min-h-[38px] px-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+              >
+                <Clock className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">
+                  {lang === 'ar' ? 'تتبع' : lang === 'fr' ? 'Suivi' : lang === 'de' ? 'Status' : lang === 'ru' ? 'Заказ' : 'Track Order'}
+                </span>
+                {activeOrder && activeOrder.status !== 'served' && activeOrder.status !== 'cancelled' && (
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                )}
+              </button>
+
               <button
                 type="button"
                 aria-label={t.searchPlaceholder}
@@ -5303,6 +5489,12 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
             onCartCountChange={setCartCount}
             searchOpen={customerSearchOpen}
             onToggleSearch={() => setCustomerSearchOpen((prev) => !prev)}
+            menuExperience={menuExperience}
+            openMoodSignal={openMoodSignal}
+            openTrackSignal={openTrackSignal}
+            onRefreshActiveOrder={
+              activeOrderId ? () => handleLookupOrder(activeOrderId) : undefined
+            }
             accountExtraSlot={
               route === 'support' ? (
                 <Suspense
@@ -5480,6 +5672,11 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
               onRefreshOrders={handleRefreshOrders}
               externalEditingOrder={externalEditingOrder}
               onClearExternalEditingOrder={() => setExternalEditingOrder(null)}
+              menuExperience={menuExperience}
+              onSaveMenuExperience={handleSaveMenuExperience}
+              newOrderIds={newOrderIds}
+              unreadOrdersCount={unreadOrdersCount}
+              onClearUnreadOrders={() => setUnreadOrdersCount(0)}
             />
           </Suspense>
         )}

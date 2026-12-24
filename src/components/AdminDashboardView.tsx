@@ -108,6 +108,7 @@ import {
 import {
   ORDER_ALERT_TONES,
   PROMO_AD_SOUNDS,
+  isOrderAudioUnlocked,
   playOrderAlertChime,
   previewOrderAlertTone,
   processPhoneAudioFileToDataUrl,
@@ -117,7 +118,11 @@ import {
   startPromoAdAudio,
   stopOrderAlertAudio,
   stopPromoAdAudio,
+  subscribeOrderAudioUnlock,
+  unlockOrderAudioContext,
 } from '../utils/audioAndAlerts';
+import { MenuExperienceEditor } from './MenuExperienceEditor';
+import { DEFAULT_MENU_EXPERIENCE, MenuExperienceConfig } from '../utils/menuExperienceConfig';
 import { SavedCustomRingtone } from '../utils/ringtoneLibrary';
 import {
   CATEGORY_THUMBNAILS,
@@ -680,6 +685,11 @@ interface AdminDashboardViewProps {
   onRefreshOrders?: () => Promise<void>;
   externalEditingOrder?: CafeOrder | null;
   onClearExternalEditingOrder?: () => void;
+  menuExperience?: MenuExperienceConfig;
+  onSaveMenuExperience?: (next: MenuExperienceConfig) => Promise<void>;
+  newOrderIds?: string[];
+  unreadOrdersCount?: number;
+  onClearUnreadOrders?: () => void;
 }
 
 function getOrderTimestampMs(val: unknown): number {
@@ -889,6 +899,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   onRefreshOrders,
   externalEditingOrder,
   onClearExternalEditingOrder,
+  menuExperience,
+  onSaveMenuExperience,
+  newOrderIds = [],
+  unreadOrdersCount = 0,
+  onClearUnreadOrders,
 }) => {
   const t = TRANSLATIONS[lang];
   const [activeTab, setActiveTab] = useState<AdminTab>(staffRole === 'barista' ? 'orders' : 'pos');
@@ -896,6 +911,17 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [seeding, setSeeding] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [refreshingOrders, setRefreshingOrders] = useState(false);
+  const [soundUnlocked, setSoundUnlocked] = useState<boolean>(() => isOrderAudioUnlocked());
+
+  useEffect(() => {
+    return subscribeOrderAudioUnlock((ok) => setSoundUnlocked(ok));
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === 'orders' && unreadOrdersCount > 0) {
+      onClearUnreadOrders?.();
+    }
+  }, [activeTab, unreadOrdersCount, onClearUnreadOrders]);
 
   // Menu Editor Modal + Category Photos + Quick Price Modal + Filters
   const [editingItem, setEditingItem] = useState<MenuItem | null>(null);
@@ -2080,11 +2106,24 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             </button>
           )}
           <button
-            onClick={() => playOrderAlertChime('new_order')}
-            className="min-h-[40px] px-3.5 rounded-xl border border-sky-200 text-xs font-medium text-[#06283D] flex items-center gap-1.5 hover:bg-sky-50 cursor-pointer"
+            type="button"
+            onClick={async () => {
+              const ok = await unlockOrderAudioContext();
+              setSoundUnlocked(ok);
+              playOrderAlertChime('new_order');
+            }}
+            className={`min-h-[40px] px-3.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+              soundUnlocked
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 animate-pulse'
+            }`}
           >
-            <BellRing className="w-3.5 h-3.5 text-[#0284C7]" />
-            <span>{t.kitchenBellTest}</span>
+            <BellRing className={`w-3.5 h-3.5 ${soundUnlocked ? 'text-emerald-600' : 'text-amber-700'}`} />
+            <span>
+              {soundUnlocked
+                ? (lang === 'ar' ? 'الصوت مفعّل' : 'Sound Active')
+                : (lang === 'ar' ? 'تفعيل صوت الطلبات' : 'Enable Sound')}
+            </span>
           </button>
           {effectivePerms.menu && (
             <button
@@ -2257,12 +2296,16 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         {tabs.map((tb) => {
           const Icon = tb.icon;
           const active = activeTab === tb.id;
-          const showPendingBadge = tb.id === 'orders' && pendingOrders.length > 0;
+          const badgeOrdersCount = Math.max(pendingOrders.length, unreadOrdersCount);
+          const showPendingBadge = tb.id === 'orders' && badgeOrdersCount > 0;
           const showHeldBadge = tb.id === 'held' && heldOrders.length > 0;
           return (
             <button
               key={tb.id}
-              onClick={() => setActiveTab(tb.id)}
+              onClick={() => {
+                setActiveTab(tb.id);
+                if (tb.id === 'orders') onClearUnreadOrders?.();
+              }}
               className={`min-h-[44px] px-4 rounded-xl text-xs sm:text-sm font-medium flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 active
                   ? 'bg-[#06283D] text-white'
@@ -2272,8 +2315,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               <Icon className="w-4 h-4" />
               <span>{tb.label}</span>
               {showPendingBadge && (
-                <span className="px-2 py-0.5 rounded-full bg-[#D91B23] text-white text-[11px] font-extrabold tabular-nums">
-                  {pendingOrders.length}
+                <span className={`px-2 py-0.5 rounded-full bg-[#D91B23] text-white text-[11px] font-extrabold tabular-nums ${unreadOrdersCount > 0 ? 'animate-pulse' : ''}`}>
+                  {badgeOrdersCount}
                 </span>
               )}
               {showHeldBadge && (
@@ -2433,15 +2476,25 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {filteredOrders.map((order) => {
                 const eq = getAllCurrencyEquivalents(order.totalAmount, order.currency, settings);
+                const isFreshArrival = newOrderIds.includes(order.id);
                 return (
                   <div
                     key={order.id}
-                    className="bg-white border border-sky-100 rounded-2xl p-5 space-y-4 shadow-xs"
+                    className={`bg-white rounded-2xl p-5 space-y-4 shadow-xs border-2 transition-all ${
+                      isFreshArrival
+                        ? 'freshly-new-order-card border-[#0284C7]'
+                        : 'border-sky-100'
+                    }`}
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div>
-                        <div className="text-xs text-slate-500 font-mono-tabular">
-                          #{order.orderNumber} · {t.roomLabel} {order.tableNumber} · {order.language.toUpperCase()}
+                        <div className="text-xs text-slate-500 font-mono-tabular flex items-center gap-1.5 flex-wrap">
+                          <span>#{order.orderNumber} · {t.roomLabel} {order.tableNumber} · {order.language.toUpperCase()}</span>
+                          {isFreshArrival && (
+                            <span className="px-1.5 py-0.5 rounded bg-[#D91B23] text-white text-[9px] font-extrabold uppercase tracking-wider">
+                              {lang === 'ar' ? 'جديد!' : 'NEW!'}
+                            </span>
+                          )}
                         </div>
                         <h4 className="text-base font-bold text-[#06283D] mt-0.5">
                           {order.customerAlias}
@@ -6581,6 +6634,15 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       {/* TAB 8: STORE SETTINGS & THERMAL PRINTER + MOBILE/APK SETUP */}
       {activeTab === 'settings' && effectivePerms.settings && (
         <div className="space-y-6">
+          {onSaveMenuExperience && (
+            <MenuExperienceEditor
+              lang={lang}
+              config={menuExperience || DEFAULT_MENU_EXPERIENCE}
+              categories={categories}
+              items={items}
+              onSave={onSaveMenuExperience}
+            />
+          )}
           <form
             onSubmit={async (e) => {
               e.preventDefault();

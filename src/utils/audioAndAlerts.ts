@@ -180,6 +180,35 @@ export function getToneDisplayName(
 }
 
 let audioCtx: AudioContext | null = null;
+let orderAudioUnlocked = false;
+const audioUnlockListeners = new Set<(unlocked: boolean) => void>();
+
+function notifyAudioUnlock(next: boolean): void {
+  if (orderAudioUnlocked === next) return;
+  orderAudioUnlocked = next;
+  audioUnlockListeners.forEach((cb) => {
+    try {
+      cb(next);
+    } catch {
+      // Ignore subscriber errors
+    }
+  });
+}
+
+export function isOrderAudioUnlocked(): boolean {
+  if (audioCtx && audioCtx.state === 'running') {
+    orderAudioUnlocked = true;
+  }
+  return orderAudioUnlocked;
+}
+
+export function subscribeOrderAudioUnlock(cb: (unlocked: boolean) => void): () => void {
+  audioUnlockListeners.add(cb);
+  cb(isOrderAudioUnlocked());
+  return () => {
+    audioUnlockListeners.delete(cb);
+  };
+}
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -189,11 +218,48 @@ function getAudioContext(): AudioContext | null {
   if (!Ctx) return null;
   if (!audioCtx) {
     audioCtx = new Ctx();
+    audioCtx.onstatechange = () => {
+      if (audioCtx?.state === 'running') notifyAudioUnlock(true);
+    };
   }
   if (audioCtx.state === 'suspended') {
-    audioCtx.resume().catch(() => {});
+    audioCtx.resume().then(() => {
+      if (audioCtx?.state === 'running') notifyAudioUnlock(true);
+    }).catch(() => {});
+  } else if (audioCtx.state === 'running') {
+    notifyAudioUnlock(true);
   }
   return audioCtx;
+}
+
+/**
+ * Unlocks Web Audio on an explicit cashier click so incoming real-time orders
+ * always play a crisp alert chime without getting blocked by autoplay policies.
+ */
+export async function unlockOrderAudioContext(): Promise<boolean> {
+  const ctx = getAudioContext();
+  if (!ctx) return false;
+  try {
+    if (ctx.state === 'suspended') {
+      await ctx.resume();
+    }
+    // Play a very short audible confirmation ping so staff know sound is active
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(880, ctx.currentTime);
+    gain.gain.setValueAtTime(0.001, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.08, ctx.currentTime + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.14);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(ctx.currentTime);
+    osc.stop(ctx.currentTime + 0.16);
+    notifyAudioUnlock(ctx.state === 'running');
+    return ctx.state === 'running';
+  } catch {
+    return false;
+  }
 }
 
 function playSynthSequence(meta: OrderAlertToneMeta, notesOverride?: number[]): void {

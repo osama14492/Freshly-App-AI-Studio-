@@ -13,21 +13,27 @@ import {
   initializeFirestore,
   memoryLocalCache,
   persistentLocalCache,
-  persistentMultipleTabManager,
+  persistentSingleTabManager,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { isCapacitorNative } from '../utils/capacitorBridge';
 
 const app = initializeApp(firebaseConfig);
 
+const FIRESTORE_TRANSPORT_OPTS = {
+  experimentalAutoDetectLongPolling: true,
+  experimentalLongPollingOptions: { timeoutSeconds: 15 },
+  ignoreUndefinedProperties: true,
+};
+
 function createFirestoreInstance() {
   try {
     return initializeFirestore(
       app,
       {
-        experimentalForceLongPolling: true,
+        ...FIRESTORE_TRANSPORT_OPTS,
         localCache: persistentLocalCache({
-          tabManager: persistentMultipleTabManager(),
+          tabManager: persistentSingleTabManager({ forceOwnership: true }),
         }),
       },
       firebaseConfig.firestoreDatabaseId
@@ -37,7 +43,7 @@ function createFirestoreInstance() {
       return initializeFirestore(
         app,
         {
-          experimentalForceLongPolling: true,
+          ...FIRESTORE_TRANSPORT_OPTS,
           localCache: memoryLocalCache(),
         },
         firebaseConfig.firestoreDatabaseId

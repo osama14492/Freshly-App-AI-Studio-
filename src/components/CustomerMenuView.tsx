@@ -63,6 +63,16 @@ import { CoastalLogo } from './CoastalLogo';
 import { getAppTheme } from '../constants/themes';
 import { getCustomerMenuQrUrl } from '../utils/capacitorBridge';
 import { startPromoAdAudio, stopPromoAdAudio } from '../utils/audioAndAlerts';
+import {
+  DEFAULT_MENU_EXPERIENCE,
+  MOOD_PICKER_DISMISS_KEY,
+  MarqueeBannerItem,
+  MenuExperienceConfig,
+  sortCategoriesByPriority,
+} from '../utils/menuExperienceConfig';
+import { MenuBannerAndTicker } from './MenuBannerAndTicker';
+import { MoodPickerModal } from './MoodPickerModal';
+import { OrderTrackingDrawer } from './OrderTrackingDrawer';
 
 export type CustomerSubView = 'menu' | 'offers' | 'tracker' | 'support';
 
@@ -97,6 +107,7 @@ interface CustomerMenuViewProps {
     discountPercent: number;
     promoCode: string;
     visaSubMode?: 'online_gateway' | 'nfc_at_table';
+    idempotencyKey?: string;
   }) => Promise<CafeOrder | null>;
   pendingCheckoutUrl?: string | null;
   onLookupOrder: (orderId: string) => Promise<void>;
@@ -119,6 +130,10 @@ interface CustomerMenuViewProps {
   searchOpen?: boolean;
   onToggleSearch?: () => void;
   accountExtraSlot?: React.ReactNode;
+  menuExperience?: MenuExperienceConfig;
+  openMoodSignal?: number;
+  openTrackSignal?: number;
+  onRefreshActiveOrder?: () => Promise<void>;
 }
 
 export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
@@ -151,6 +166,10 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
   searchOpen = false,
   onToggleSearch,
   accountExtraSlot = null,
+  menuExperience,
+  openMoodSignal = 0,
+  openTrackSignal = 0,
+  onRefreshActiveOrder,
 }) => {
   const t = TRANSLATIONS[lang];
   const theme = useMemo(() => getAppTheme(settings.appTheme), [settings.appTheme]);
@@ -184,10 +203,15 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
   const [promoSoundMuted, setPromoSoundMuted] = useState(false);
   const [promoAutoplayBlocked, setPromoAutoplayBlocked] = useState(false);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const [moodModalOpen, setMoodModalOpen] = useState(false);
+  const [trackDrawerOpen, setTrackDrawerOpen] = useState(false);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const heroTrackRef = useRef<HTMLDivElement | null>(null);
+  const submittingOrderRef = useRef(false);
+  const checkoutAttemptIdRef = useRef<string | null>(null);
   const menuQrUrl = getCustomerMenuQrUrl();
+  const effectiveMenuExp = menuExperience || DEFAULT_MENU_EXPERIENCE;
 
   // Tracker lookup state
   const [lookupInput, setLookupInput] = useState('');
@@ -232,7 +256,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
   }, [items, selectedCategory, searchQuery, lang]);
 
   const groupedCategories = useMemo(() => {
-    return categories
+    return sortCategoriesByPriority(categories)
       .map((cat) => ({
         category: cat,
         items: items.filter((item) => item.categoryId === cat.id),
@@ -298,10 +322,38 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
   }, [openQrSignal]);
 
   useEffect(() => {
+    if (openMoodSignal > 0) setMoodModalOpen(true);
+  }, [openMoodSignal]);
+
+  useEffect(() => {
+    if (openTrackSignal > 0) setTrackDrawerOpen(true);
+  }, [openTrackSignal]);
+
+  // Auto-open Smart Mood & Best-Seller Picker once per session unless dismissed
+  useEffect(() => {
+    if (!effectiveMenuExp.moodPicker.enabled || items.length === 0) return undefined;
+    try {
+      if (window.sessionStorage?.getItem(MOOD_PICKER_DISMISS_KEY) === '1') {
+        return undefined;
+      }
+    } catch {
+      // Ignore storage denial
+    }
+    const timer = window.setTimeout(() => {
+      setMoodModalOpen(true);
+    }, 650);
+    return () => window.clearTimeout(timer);
+    // Only evaluate once after menu items load
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items.length > 0, effectiveMenuExp.moodPicker.enabled]);
+
+  useEffect(() => {
     if (closeModalSignal > 0) {
       setSelectedItem(null);
       setCartOpen(false);
       setQrModalOpen(false);
+      setMoodModalOpen(false);
+      setTrackDrawerOpen(false);
       stopPromoAdAudio();
       setPromoModalOpen(false);
     }
@@ -347,8 +399,8 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
   };
 
   useEffect(() => {
-    onModalStateChange?.(Boolean(selectedItem || cartOpen || qrModalOpen || promoModalOpen));
-  }, [selectedItem, cartOpen, qrModalOpen, promoModalOpen, onModalStateChange]);
+    onModalStateChange?.(Boolean(selectedItem || cartOpen || qrModalOpen || promoModalOpen || moodModalOpen || trackDrawerOpen));
+  }, [selectedItem, cartOpen, qrModalOpen, promoModalOpen, moodModalOpen, trackDrawerOpen, onModalStateChange]);
 
   useEffect(() => {
     if (!promoModalOpen || !promoSoundActive || promoSoundMuted) {
@@ -525,8 +577,13 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
     }
     setRoomErr(false);
     setOrderSubmitError(null);
-    if (cart.length === 0 || placing) return;
+    if (cart.length === 0 || placing || submittingOrderRef.current) return;
+    submittingOrderRef.current = true;
     setPlacing(true);
+    if (!checkoutAttemptIdRef.current) {
+      checkoutAttemptIdRef.current = `ord_${Date.now()}_${Math.floor(1000 + Math.random() * 9000)}`;
+    }
+    const idempotencyKey = checkoutAttemptIdRef.current;
     try {
       const created = await onPlaceOrder({
         cart,
@@ -542,12 +599,14 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
         discountPercent: appliedDeal ? appliedDeal.discountPercent : 0,
         promoCode: appliedDeal ? appliedDeal.promoCode : '',
         visaSubMode: paymentMethod === 'card' ? visaSubMode : undefined,
+        idempotencyKey,
       });
       if (created) {
+        checkoutAttemptIdRef.current = null;
         setCart([]);
         setOrderNotes('');
         setCartOpen(false);
-        onChangeSubView('tracker');
+        setTrackDrawerOpen(true);
       }
     } catch (err) {
       setOrderSubmitError(
@@ -558,6 +617,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
             : 'Failed to submit order. Please try again.'
       );
     } finally {
+      submittingOrderRef.current = false;
       setPlacing(false);
     }
   };
@@ -883,6 +943,26 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
             </div>
           )}
 
+          {/* Compact Announcement Ticker Bar + Uniform-Size Animated Image Ad Banner Strip */}
+          <MenuBannerAndTicker
+            config={effectiveMenuExp}
+            lang={lang}
+            onBannerClick={(banner: MarqueeBannerItem) => {
+              if (banner.linkType === 'category' && banner.linkTarget) {
+                selectCategoryAndScroll(banner.linkTarget);
+              } else if (banner.linkType === 'item' && banner.linkTarget) {
+                const match = items.find((i) => i.id === banner.linkTarget);
+                if (match) setSelectedItem(match);
+              } else if (banner.linkType === 'url' && /^https?:\/\//i.test(banner.linkTarget)) {
+                const anchor = document.createElement('a');
+                anchor.href = banner.linkTarget;
+                anchor.target = '_blank';
+                anchor.rel = 'noopener noreferrer';
+                anchor.click();
+              }
+            }}
+          />
+
           {/* Hero Offers / Banners Carousel */}
           <section aria-label="Featured Offers" className="relative">
             <div
@@ -1108,7 +1188,15 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
             <section aria-label="Menu Categories" className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <h2 className={`text-sm sm:text-base font-extrabold ${theme.primaryTextClass}`}>
-                  {lang === 'ar' ? 'الأقسام' : 'Categories'}
+                  {lang === 'ar'
+                    ? 'الأقسام'
+                    : lang === 'fr'
+                      ? 'Catégories'
+                      : lang === 'de'
+                        ? 'Kategorien'
+                        : lang === 'ru'
+                          ? 'Категории'
+                          : 'Categories'}
                   <span className="ms-1.5 text-xs font-medium text-slate-400 tabular-nums">
                     · {groupedCategories.length}
                   </span>
@@ -2452,6 +2540,34 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* Smart Mood & Best-Seller Picker Modal (Replaces old generic Offers popup) */}
+      <MoodPickerModal
+        open={moodModalOpen && effectiveMenuExp.moodPicker.enabled}
+        onClose={() => setMoodModalOpen(false)}
+        config={effectiveMenuExp.moodPicker}
+        lang={lang}
+        currency={currency}
+        settings={settings}
+        items={items}
+        categories={sortCategoriesByPriority(categories)}
+        onAddToCart={addToCart}
+        onViewCategory={(catId) => {
+          onChangeSubView('menu');
+          setTimeout(() => selectCategoryAndScroll(catId), 80);
+        }}
+      />
+
+      {/* Live Order Tracking Modal / Drawer */}
+      <OrderTrackingDrawer
+        open={trackDrawerOpen}
+        onClose={() => setTrackDrawerOpen(false)}
+        lang={lang}
+        activeOrder={activeOrder}
+        onLookupOrder={onLookupOrder}
+        onRefreshOrder={onRefreshActiveOrder}
+        roomLabel={t.roomLabel}
+      />
     </div>
   );
 };

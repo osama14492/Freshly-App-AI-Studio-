@@ -478,6 +478,28 @@ service cloud.firestore {
       allow get: if request.auth != null || request.auth == null;
     }
 
+    function isValidMenuExperienceDoc(data) {
+      return data.keys().hasAll(['bannersEnabled', 'bannerScrollSpeedSeconds', 'banners', 'ticker', 'moodPicker', 'updatedAt'])
+      && data.keys().hasOnly(['bannersEnabled', 'bannerScrollSpeedSeconds', 'banners', 'ticker', 'moodPicker', 'updatedAt'])
+      && data.bannersEnabled is bool
+      && data.bannerScrollSpeedSeconds is number && data.bannerScrollSpeedSeconds >= 10 && data.bannerScrollSpeedSeconds <= 90
+      && data.banners is list && data.banners.size() <= 12
+      && (data.banners.size() < 1 || data.banners[0] is map)
+      && data.ticker is map
+      && data.ticker.keys().hasAll(['enabled', 'scrollSpeedSeconds', 'bgColor', 'textColor', 'messages'])
+      && data.ticker.enabled is bool
+      && data.ticker.scrollSpeedSeconds is number && data.ticker.scrollSpeedSeconds >= 10 && data.ticker.scrollSpeedSeconds <= 90
+      && data.ticker.bgColor is string && data.ticker.bgColor.size() <= 16
+      && data.ticker.textColor is string && data.ticker.textColor.size() <= 16
+      && data.ticker.messages is list && data.ticker.messages.size() <= 10
+      && data.moodPicker is map
+      && data.moodPicker.keys().hasAll(['enabled', 'title', 'subtitle', 'bestSellerItemIds', 'moods'])
+      && data.moodPicker.enabled is bool
+      && data.moodPicker.bestSellerItemIds is list && data.moodPicker.bestSellerItemIds.size() <= 6
+      && data.moodPicker.moods is list && data.moodPicker.moods.size() <= 6
+      && data.updatedAt is timestamp;
+    }
+
     match /cafe_settings/{settingId} {
       allow get: if isValidId(settingId);
       allow list: if isAdmin() || hasPerm('settings');
@@ -490,6 +512,10 @@ service cloud.firestore {
           settingId in ['promo_audio', 'order_audio']
           && isValidCafeAudioDoc(incoming())
           && (isAdmin() || hasPerm('settings') || (settingId == 'promo_audio' && hasPerm('deals')))
+        ) || (
+          settingId == 'menu_experience'
+          && isValidMenuExperienceDoc(incoming())
+          && (isAdmin() || hasPerm('settings') || hasPerm('deals'))
         ) || (
           settingId == 'storefront'
           && (isAdmin() || hasPerm('settings'))
@@ -507,6 +533,11 @@ service cloud.firestore {
           && isValidCafeAudioDoc(incoming())
           && incoming().diff(existing()).affectedKeys().hasOnly(['audioDataUrl', 'audioName', 'updatedAt'])
           && (isAdmin() || hasPerm('settings') || (settingId == 'promo_audio' && hasPerm('deals')))
+        ) || (
+          settingId == 'menu_experience'
+          && isValidMenuExperienceDoc(incoming())
+          && incoming().diff(existing()).affectedKeys().hasOnly(['bannersEnabled', 'bannerScrollSpeedSeconds', 'banners', 'ticker', 'moodPicker', 'updatedAt'])
+          && (isAdmin() || hasPerm('settings') || hasPerm('deals'))
         ) || (
           settingId == 'storefront'
           && isValidCafeSettings(incoming())

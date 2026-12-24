@@ -138,3 +138,85 @@
   }
 }
 
+/* =====================================================================
+   FRESHLY GPU-Accelerated Infinite Marquee (LTR -> LEFT, RTL -> RIGHT)
+   ===================================================================== */
+@keyframes freshly-marquee-ltr {
+  0% {
+    transform: translate3d(0%, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes freshly-marquee-rtl {
+  0% {
+    transform: translate3d(-50%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0%, 0, 0);
+  }
+}
+
+.freshly-marquee-viewport {
+  overflow: hidden;
+  width: 100%;
+  direction: ltr;
+}
+
+.freshly-marquee-track {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.freshly-marquee-track[data-flow="ltr"] {
+  animation-name: freshly-marquee-ltr;
+}
+
+.freshly-marquee-track[data-flow="rtl"] {
+  animation-name: freshly-marquee-rtl;
+}
+
+.freshly-marquee-viewport:hover .freshly-marquee-track,
+.freshly-marquee-viewport:focus-within .freshly-marquee-track,
+.freshly-marquee-viewport:active .freshly-marquee-track,
+.freshly-marquee-track[data-paused="true"] {
+  animation-play-state: paused;
+}
+
+/* Subtle highlight pulse for newly arrived orders on the Cashier board */
+@keyframes freshly-new-order-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(2, 132, 199, 0.55);
+    border-color: #0284C7;
+  }
+  50% {
+    box-shadow: 0 0 0 8px rgba(2, 132, 199, 0);
+    border-color: #F59E0B;
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(2, 132, 199, 0);
+    border-color: #0284C7;
+  }
+}
+
+.freshly-new-order-card {
+  animation: freshly-new-order-pulse 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .freshly-marquee-track {
+    animation: none !important;
+    transform: none !important;
+  }
+  .freshly-marquee-viewport {
+    overflow-x: auto;
+  }
+  .freshly-new-order-card {
+    animation: none !important;
+  }
+}
