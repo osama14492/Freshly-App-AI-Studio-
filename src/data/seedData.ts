@@ -15,7 +15,7 @@ export const CATEGORY_THUMBNAILS: Record<string, string> = {
   iced_coffee: '/freshly-images/ic_caramel.webp',
   fresh_juice: '/freshly-images/fj_orange.webp',
   fruit_platters: '/src/assets/images/freshly_fruit_cup_medium_1796138225798.jpg',
-  matcha: '/freshly-images/mc_blueberry.webp',
+  matcha: '/freshly-images/mc_classic.webp',
   frappe: '/freshly-images/fr_caramel_cookies.webp',
   iced_tea: '/freshly-images/it_peach.webp',
   smoothie: '/freshly-images/sm_strawberry.webp',

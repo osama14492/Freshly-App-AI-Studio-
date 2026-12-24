@@ -47,6 +47,8 @@ jobs:
           npm run build
           if [ -f dist/admin.html ]; then cp -f dist/admin.html dist/index.html; fi
           find dist/assets/aistudio -type f \( -name 'Screenshot_*' -o -name 'Screen_Recording_*' -o -name '2026*' \) -delete 2>/dev/null || true
+          # Ensure the native Android APK boots directly into FRESHLY Admin (never the Customer QR page)
+          cp dist/admin.html dist/index.html
 
       - name: Initialize Capacitor Android project, Plugins, Deep Link & Native Icons
         run: |
@@ -150,7 +152,7 @@ jobs:
             // Notification smallIcon in res/drawable (required by LocalNotifications & ForegroundService)
             const drawableDir = "android/app/src/main/res/drawable";
             fs.mkdirSync(drawableDir, { recursive: true });
-            fs.copyFileSync("public/pwa-192x192.png", path.join(drawableDir, "ic_stat_freshly.png"));
+            fs.copyFileSync("public/icons/admin-192x192.png", path.join(drawableDir, "ic_stat_freshly.png"));
 
             // Generate 5 native PCM WAV order alert ringtones in res/raw
             const rawDir = "android/app/src/main/res/raw";

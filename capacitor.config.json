@@ -1,6 +1,6 @@
 {
   "appId": "com.freshly.beveridge",
-  "appName": "FRESHLY",
+  "appName": "FRESHLY Admin",
   "webDir": "dist",
   "server": {
     "androidScheme": "https"

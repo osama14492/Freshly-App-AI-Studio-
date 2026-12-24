@@ -8069,6 +8069,20 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   ? 'ملاحظة مهمة حول PWABuilder: موقع PWABuilder لا يستطيع سحب روابط المعاينة المؤقتة (ais-pre-*.run.app) ويعطي خطأ 403/400 بسبب حماية الخادم، لذلك يُفضّل استخدام ملف الـ APK المجمّع عبر GitHub Actions أو التثبيت المباشر من Chrome (أو النشر على Firebase Hosting أولاً).'
                   : 'Note about PWABuilder: AI Studio preview URLs (ais-pre-*.run.app) block automated external scrapers with 403/400 errors. Use the bundled Capacitor GitHub Actions APK or direct Chrome Install (or deploy to Firebase Hosting if using PWABuilder).'}
               </p>
+              <p className="leading-relaxed">
+                {lang === 'ar'
+                  ? '3) تثبيت تطبيق الإدارة على الآيفون (iOS): افتح رابط /admin-app في متصفح Safari ثم اضغط مشاركة ← إضافة إلى الشاشة الرئيسية لتثبيت أيقونة FRESHLY Admin المستقلة.'
+                  : '3) iPhone (iOS) Admin App: Open /admin-app in Safari, tap Share → Add to Home Screen to install the standalone FRESHLY Admin app.'}
+              </p>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <a
+                  href="/admin-app"
+                  className="min-h-[34px] px-3 rounded-lg bg-white border border-sky-200 text-[#05384C] text-[11px] font-bold inline-flex items-center gap-1.5 hover:bg-sky-50"
+                >
+                  <Smartphone className="w-3.5 h-3.5 text-[#0284C7]" />
+                  <span>{lang === 'ar' ? 'فتح صفحة تثبيت تطبيق الإدارة (iOS/Android)' : 'Open Admin Install Page (/admin-app)'}</span>
+                </a>
+              </div>
               <div className="flex items-center gap-2 pt-1">
                 <code
                   dir="ltr"
