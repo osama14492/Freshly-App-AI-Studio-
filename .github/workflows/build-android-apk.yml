@@ -1,4 +1,4 @@
-name: Build Updatable Android APK (FRESHLY)
+name: Build Updatable Android APK (FRESHLY Admin)
 
 on:
   workflow_dispatch:
@@ -45,6 +45,7 @@ jobs:
         run: |
           npm install --legacy-peer-deps
           npm run build
+          if [ -f dist/admin.html ]; then cp -f dist/admin.html dist/index.html; fi
           find dist/assets/aistudio -type f \( -name 'Screenshot_*' -o -name 'Screen_Recording_*' -o -name '2026*' \) -delete 2>/dev/null || true
 
       - name: Initialize Capacitor Android project, Plugins, Deep Link & Native Icons
@@ -55,10 +56,10 @@ jobs:
             npx cap add android
           fi
           mkdir -p assets
-          cp public/pwa-512x512.png assets/icon-only.png
-          cp public/pwa-maskable-512x512.png assets/icon-foreground.png
-          cp public/pwa-512x512.png assets/splash.png
-          cp public/pwa-512x512.png assets/splash-dark.png
+          cp public/icons/admin-512x512.png assets/icon-only.png
+          cp public/icons/admin-maskable-512x512.png assets/icon-foreground.png
+          cp public/icons/admin-512x512.png assets/splash.png
+          cp public/icons/admin-512x512.png assets/splash-dark.png
           node -e "import('sharp').catch(()=>import('./node_modules/@capacitor/assets/node_modules/sharp/lib/index.js')).then(({default:s})=>s({create:{width:1024,height:1024,channels:4,background:'#042433'}}).png().toFile('assets/icon-background.png'))"
           npx capacitor-assets generate --android --iconBackgroundColor '#042433' --splashBackgroundColor '#06283D'
           npx cap sync android
@@ -233,6 +234,8 @@ jobs:
               ["android.permission.FOREGROUND_SERVICE\"", "    <uses-permission android:name=\"android.permission.FOREGROUND_SERVICE\" />"],
               ["android.permission.FOREGROUND_SERVICE_DATA_SYNC", "    <uses-permission android:name=\"android.permission.FOREGROUND_SERVICE_DATA_SYNC\" />"],
               ["android.permission.RECEIVE_BOOT_COMPLETED", "    <uses-permission android:name=\"android.permission.RECEIVE_BOOT_COMPLETED\" />"],
+              ["android.permission.RECORD_AUDIO", "    <uses-permission android:name=\"android.permission.RECORD_AUDIO\" />"],
+              ["android.permission.MODIFY_AUDIO_SETTINGS", "    <uses-permission android:name=\"android.permission.MODIFY_AUDIO_SETTINGS\" />"],
               ["android.permission.CAMERA", "    <uses-permission android:name=\"android.permission.CAMERA\" />"],
               ["android.permission.READ_MEDIA_IMAGES", "    <uses-permission android:name=\"android.permission.READ_MEDIA_IMAGES\" />"],
               ["android.permission.READ_EXTERNAL_STORAGE", "    <uses-permission android:name=\"android.permission.READ_EXTERNAL_STORAGE\" android:maxSdkVersion=\"32\" />"],
