@@ -68,7 +68,7 @@ import {
   subscribeLanEvents,
 } from './utils/lanSync';
 import { useOnlineStatus } from './hooks/usePWAInstall';
-import { Clock, Globe, Home, Info, Lock, QrCode, ShoppingCart } from 'lucide-react';
+import { Clock, Globe, Home, Search, ShieldCheck, ShoppingCart, Sparkles, UserRound } from 'lucide-react';
 import {
   ADMIN_EMAIL,
   auth,
@@ -152,7 +152,7 @@ import { getItemName } from './components/LocalizedHelper';
 import { getItemPriceInCurrency } from './utils/currency';
 import { requestVisaCheckoutSession } from './utils/paymentGateway';
 
-type AppRoute = 'menu' | 'tracker' | 'admin' | 'support';
+type AppRoute = 'menu' | 'offers' | 'tracker' | 'admin' | 'support';
 
 const APK_AUTH_BRIDGE_URL =
   'https://ais-pre-j5zq7w5wz27pohzctxhsfr-549757089254.europe-west2.run.app/?apkAuth=1';
@@ -234,7 +234,8 @@ function mergeById<T extends { id: string }>(current: T[], incoming: T[], prepen
   return merged;
 }
 
-export default function App() {
+export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin' }) {
+  const isAdminApp = mode === 'admin';
   const params = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '');
   const isApkAuthBridge = params.get('apkAuth') === '1';
   const initialTable = params.get('room') || params.get('table') || '';
@@ -255,7 +256,12 @@ export default function App() {
     return 'EGP';
   });
 
-  const [route, setRoute] = useState<AppRoute>(params.get('track') ? 'tracker' : 'menu');
+  const initialRoute: AppRoute = isAdminApp
+    ? 'admin'
+    : params.get('track')
+      ? 'tracker'
+      : 'menu';
+  const [route, setRoute] = useState<AppRoute>(initialRoute);
   const [tableNumber, setTableNumber] = useState<string>(initialTable);
 
   const initialSnapshotRef = useRef(loadOfflineSnapshot());
@@ -328,6 +334,7 @@ export default function App() {
   const [cartCount, setCartCount] = useState(0);
   const [openCartSignal, setOpenCartSignal] = useState(0);
   const [openQrSignal, setOpenQrSignal] = useState(0);
+  const [customerSearchOpen, setCustomerSearchOpen] = useState(false);
   const [menuModalOpen, setMenuModalOpen] = useState(false);
   const [closeModalSignal, setCloseModalSignal] = useState(0);
   const [pendingSyncCount, setPendingSyncCount] = useState<number>(() => getOfflineQueue().length);
@@ -335,7 +342,7 @@ export default function App() {
   const seenOrderIdsRef = useRef<Set<string>>(new Set());
   const initialOrdersLoadedRef = useRef<boolean>(false);
   const lastTrackedStatusRef = useRef<string | null>(null);
-  const routeHistoryRef = useRef<AppRoute[]>([params.get('track') ? 'tracker' : 'menu']);
+  const routeHistoryRef = useRef<AppRoute[]>([initialRoute]);
   const lastBackPressAtRef = useRef<number>(0);
   const lastHandledDeepLinkRef = useRef<string>('');
   const langRef = useRef<Language>(lang);
@@ -369,21 +376,26 @@ export default function App() {
   };
 
   const navigateTo = (nextRoute: AppRoute) => {
+    const safeRoute: AppRoute = isAdminApp
+      ? 'admin'
+      : nextRoute === 'admin'
+        ? 'menu'
+        : nextRoute;
     setRoute((curr) => {
-      if (curr !== nextRoute) {
-        routeHistoryRef.current.push(nextRoute);
+      if (curr !== safeRoute) {
+        routeHistoryRef.current.push(safeRoute);
         if (routeHistoryRef.current.length > 25) {
           routeHistoryRef.current.shift();
         }
         if (typeof window !== 'undefined') {
           try {
-            window.history.pushState({ freshlyGuard: true, route: nextRoute }, '');
+            window.history.pushState({ freshlyGuard: true, route: safeRoute }, '');
           } catch {
             // Ignore restricted history push inside sandboxed frames
           }
         }
       }
-      return nextRoute;
+      return safeRoute;
     });
   };
 
@@ -414,13 +426,13 @@ export default function App() {
 
       if (routeHistoryRef.current.length > 1) {
         routeHistoryRef.current.pop();
-        const prevRoute = routeHistoryRef.current[routeHistoryRef.current.length - 1] || 'menu';
-        setRoute(prevRoute);
+        const prevRoute = routeHistoryRef.current[routeHistoryRef.current.length - 1] || (isAdminApp ? 'admin' : 'menu');
+        setRoute(isAdminApp ? 'admin' : prevRoute === 'admin' ? 'menu' : prevRoute);
         window.scrollTo({ top: 0, behavior: 'smooth' });
         return true;
       }
 
-      if (snap.route !== 'menu') {
+      if (!isAdminApp && snap.route !== 'menu') {
         routeHistoryRef.current = ['menu'];
         setRoute('menu');
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -470,7 +482,9 @@ export default function App() {
       if (lastHandledDeepLinkRef.current === rawUrl) return;
       lastHandledDeepLinkRef.current = rawUrl;
 
-      navigateTo('admin');
+      if (isAdminApp) {
+        navigateTo('admin');
+      }
       closeSystemBrowser().catch(() => {});
 
       try {
@@ -4995,156 +5009,263 @@ export default function App() {
     );
   }
 
+  const navOffersLabel =
+    lang === 'ar'
+      ? 'العروض'
+      : lang === 'fr'
+        ? 'Offres'
+        : lang === 'de'
+          ? 'Angebote'
+          : lang === 'ru'
+            ? 'Акции'
+            : 'Offers';
+  const navOrdersLabel =
+    lang === 'ar'
+      ? 'طلباتي'
+      : lang === 'fr'
+        ? 'Commandes'
+        : lang === 'de'
+          ? 'Bestellungen'
+          : lang === 'ru'
+            ? 'Заказы'
+            : 'Orders';
+  const navAccountLabel =
+    lang === 'ar'
+      ? 'حسابي'
+      : lang === 'fr'
+        ? 'Compte'
+        : lang === 'de'
+          ? 'Konto'
+          : lang === 'ru'
+            ? 'Аккаунт'
+            : 'Account';
+
   return (
     <div className={`min-h-screen ${activeTheme.appBgClass} flex flex-col overflow-x-clip`}>
-      {/* Three-Zone Top Bar with Safe-Area Status Bar Protection */}
-      <header
-        className={`sticky top-0 z-40 ${activeTheme.headerBgClass} text-white border-b-2 ${activeTheme.headerBorderClass} shadow-md`}
-        style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
-      >
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 min-h-[54px] sm:min-h-[64px] py-1.5 flex items-center justify-between gap-2 sm:gap-4">
-          {/* Zone 1: Brand Crest & Wordmark (Always Visible, Never Clipped) */}
-          <button
-            onClick={() => navigateTo('menu')}
-            className="flex items-center gap-2 min-w-0 shrink-0 cursor-pointer text-start"
-          >
-            <CoastalLogo
-              variant="goldCrest"
-              palette={settings.logoPalette}
-              logoUrl={settings.logoUrl}
-              size={32}
-            />
-            <div className="leading-tight">
-              <div
-                className="font-pacifico text-base sm:text-xl font-normal tracking-wide whitespace-nowrap"
-                style={{
-                  background: `linear-gradient(180deg, #FFF7D1 0%, ${activeTheme.accentLightHex} 60%, ${activeTheme.accentHex} 100%)`,
-                  WebkitBackgroundClip: 'text',
-                  WebkitTextFillColor: 'transparent',
-                }}
-              >
-                FRESHLY
-              </div>
-              <div className={`text-[8.5px] sm:text-[10px] font-bold tracking-[0.06em] sm:tracking-[0.14em] ${activeTheme.accentTextClass} opacity-90 uppercase whitespace-nowrap`}>
-                Premier Beveridge Co
+      {isAdminApp ? (
+        /* Isolated Admin App Top Bar — Zero Customer Navigation or Links */
+        <header
+          className={`sticky top-0 z-40 ${activeTheme.headerBgClass} text-white border-b-2 ${activeTheme.headerBorderClass} shadow-md`}
+          style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
+        >
+          <div className="max-w-7xl mx-auto px-3 sm:px-6 min-h-[58px] py-2 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0 shrink-0">
+              <CoastalLogo
+                variant="goldCrest"
+                palette={settings.logoPalette}
+                logoUrl={settings.logoUrl}
+                size={34}
+              />
+              <div className="leading-tight min-w-0">
+                <div className="flex items-center gap-2">
+                  <span
+                    className="font-pacifico text-lg sm:text-xl font-normal tracking-wide whitespace-nowrap"
+                    style={{
+                      background: `linear-gradient(180deg, #FFF7D1 0%, ${activeTheme.accentLightHex} 60%, ${activeTheme.accentHex} 100%)`,
+                      WebkitBackgroundClip: 'text',
+                      WebkitTextFillColor: 'transparent',
+                    }}
+                  >
+                    FRESHLY
+                  </span>
+                  <span
+                    className="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-wider text-slate-950"
+                    style={{ backgroundColor: activeTheme.accentLightHex }}
+                  >
+                    Admin
+                  </span>
+                </div>
+                <div className={`text-[9px] sm:text-[10px] font-semibold tracking-[0.08em] ${activeTheme.accentTextClass} opacity-90 uppercase whitespace-nowrap truncate`}>
+                  <span className="inline-flex items-center gap-1">
+                    <ShieldCheck className="w-3 h-3" />
+                    {lang === 'ar' ? 'لوحة الإدارة والتشغيل' : 'Operations & Management Console'}
+                  </span>
+                </div>
               </div>
             </div>
-          </button>
 
-          {/* Zone 2: Customer-First Clean Navigation (Desktop) */}
-          <nav className="hidden lg:flex items-center gap-6 text-sm font-semibold text-white/90">
-            <button
-              onClick={() => navigateTo('menu')}
-              className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
-                route === 'menu'
-                  ? activeTheme.navActiveClass
-                  : 'border-transparent hover:text-white'
-              }`}
-            >
-              {t.navMenu}
-            </button>
-            <button
-              onClick={() => navigateTo('tracker')}
-              className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
-                route === 'tracker'
-                  ? activeTheme.navActiveClass
-                  : 'border-transparent hover:text-white'
-              }`}
-            >
-              {t.navTracker}
-            </button>
-            <button
-              onClick={() => navigateTo('support')}
-              className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
-                route === 'support'
-                  ? activeTheme.navActiveClass
-                  : 'border-transparent hover:text-white'
-              }`}
-            >
-              {t.navSupport}
-            </button>
-          </nav>
-
-          {/* Zone 3: 5-Language Switcher, Currency (tracker/support only), PWA Install & Staff Lock */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {(route === 'tracker' || route === 'support') && (
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <select
                 aria-label="Currency"
                 value={currency}
                 onChange={(e) => setCurrency(e.target.value as Currency)}
-                className={`min-h-[34px] sm:min-h-[36px] px-1.5 sm:px-2.5 rounded-xl border ${activeTheme.headerBorderClass} ${activeTheme.pillIdleBgClass} text-[11px] sm:text-xs font-bold ${activeTheme.accentTextClass} cursor-pointer`}
+                className={`min-h-[36px] px-2 rounded-xl border ${activeTheme.headerBorderClass} ${activeTheme.pillIdleBgClass} text-[11px] sm:text-xs font-bold ${activeTheme.accentTextClass} cursor-pointer`}
               >
                 <option value="EGP">EGP</option>
                 <option value="EUR">EUR €</option>
                 <option value="USD">USD $</option>
               </select>
-            )}
 
-            {/* Desktop 5-Language Pill Strip */}
-            <div className="hidden md:flex items-center gap-1">
-              {headerLanguages.map((item) => {
-                const active = lang === item.code;
-                return (
-                  <button
-                    key={item.code}
-                    type="button"
-                    onClick={() => setLang(item.code)}
-                    className={`min-h-[34px] px-2.5 rounded-full text-xs font-bold border transition-all whitespace-nowrap shrink-0 flex items-center gap-1 cursor-pointer ${
-                      active
-                        ? `${activeTheme.pillActiveGradientClass} ${activeTheme.pillActiveTextClass} border-white/60 shadow-xs`
-                        : `${activeTheme.pillIdleBgClass} text-white ${activeTheme.pillIdleBorderClass}`
-                    }`}
-                  >
-                    <span>{item.shortLabel}</span>
-                    <span aria-hidden="true" className="text-[11px] leading-none">{item.flag}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Compact Mobile Language Selector */}
-            <div className={`md:hidden flex items-center gap-1 rounded-full border ${activeTheme.pillIdleBorderClass} ${activeTheme.pillIdleBgClass} px-2 min-h-[34px]`}>
-              <Globe className={`w-3.5 h-3.5 ${activeTheme.accentTextClass} shrink-0`} />
-              <select
-                aria-label="Language"
-                value={lang}
-                onChange={(e) => setLang(e.target.value as Language)}
-                className="bg-transparent text-[11px] font-bold text-white focus:outline-none cursor-pointer max-w-[56px]"
-              >
-                {headerLanguages.map((item) => (
-                  <option key={item.code} value={item.code} style={{ backgroundColor: activeTheme.primaryHex, color: '#FFFFFF' }}>
-                    {item.shortLabel}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {!isNativeApp && (
-              <div>
-                <PWAInstallButton lang={lang} theme={activeTheme} />
+              <div className="hidden md:flex items-center gap-1">
+                {headerLanguages.map((item) => {
+                  const active = lang === item.code;
+                  return (
+                    <button
+                      key={item.code}
+                      type="button"
+                      onClick={() => setLang(item.code)}
+                      className={`min-h-[34px] px-2.5 rounded-full text-xs font-bold border transition-all whitespace-nowrap shrink-0 flex items-center gap-1 cursor-pointer ${
+                        active
+                          ? `${activeTheme.pillActiveGradientClass} ${activeTheme.pillActiveTextClass} border-white/60 shadow-xs`
+                          : `${activeTheme.pillIdleBgClass} text-white ${activeTheme.pillIdleBorderClass}`
+                      }`}
+                    >
+                      <span>{item.shortLabel}</span>
+                      <span aria-hidden="true" className="text-[11px] leading-none">{item.flag}</span>
+                    </button>
+                  );
+                })}
               </div>
-            )}
 
-            <button
-              onClick={() => navigateTo(route === 'admin' ? 'menu' : 'admin')}
-              title={t.navAdmin}
-              aria-label={t.navAdmin}
-              className={`min-h-[34px] sm:min-h-[36px] min-w-[34px] sm:min-w-[36px] px-2.5 rounded-full border flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                route === 'admin'
-                  ? `${activeTheme.pillActiveGradientClass} border-white/60 ${activeTheme.pillActiveTextClass}`
-                  : `${activeTheme.pillIdleBgClass} ${activeTheme.headerBorderClass} ${activeTheme.accentTextClass} hover:brightness-110`
-              }`}
-            >
-              <Lock className="w-3.5 h-3.5" />
-              <span className="hidden xl:inline">{t.navAdmin}</span>
-            </button>
+              <div className={`md:hidden flex items-center gap-1 rounded-full border ${activeTheme.pillIdleBorderClass} ${activeTheme.pillIdleBgClass} px-2 min-h-[36px]`}>
+                <Globe className={`w-3.5 h-3.5 ${activeTheme.accentTextClass} shrink-0`} />
+                <select
+                  aria-label="Language"
+                  value={lang}
+                  onChange={(e) => setLang(e.target.value as Language)}
+                  className="bg-transparent text-[11px] font-bold text-white focus:outline-none cursor-pointer max-w-[56px]"
+                >
+                  {headerLanguages.map((item) => (
+                    <option key={item.code} value={item.code} style={{ backgroundColor: activeTheme.primaryHex, color: '#FFFFFF' }}>
+                      {item.shortLabel}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {!isNativeApp && (
+                <PWAInstallButton lang={lang} theme={activeTheme} />
+              )}
+            </div>
           </div>
-        </div>
-      </header>
+        </header>
+      ) : (
+        /* Customer Super-App Compact Sticky Header — Zero Admin Links or Controls */
+        <header
+          className={`sticky top-0 z-40 ${activeTheme.headerBgClass} text-white border-b ${activeTheme.headerBorderClass}/80 shadow-sm`}
+          style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
+        >
+          <div className="max-w-7xl mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
+            {/* Brand Logo Lockup */}
+            <button
+              type="button"
+              onClick={() => {
+                navigateTo('menu');
+                if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="flex items-center gap-2 min-w-0 shrink-0 cursor-pointer text-start"
+            >
+              <CoastalLogo
+                variant="goldCrest"
+                palette={settings.logoPalette}
+                logoUrl={settings.logoUrl}
+                size={32}
+              />
+              <div className="leading-tight">
+                <div
+                  className="font-pacifico text-base sm:text-xl font-normal tracking-wide whitespace-nowrap"
+                  style={{
+                    background: `linear-gradient(180deg, #FFF7D1 0%, ${activeTheme.accentLightHex} 60%, ${activeTheme.accentHex} 100%)`,
+                    WebkitBackgroundClip: 'text',
+                    WebkitTextFillColor: 'transparent',
+                  }}
+                >
+                  FRESHLY
+                </div>
+                <div className={`text-[8.5px] sm:text-[9.5px] font-bold tracking-[0.08em] ${activeTheme.accentTextClass} opacity-90 uppercase whitespace-nowrap`}>
+                  Premier Beveridge Co
+                </div>
+              </div>
+            </button>
+
+            {/* Desktop Clean 4-Item Text Nav */}
+            <nav aria-label="Primary Navigation" className="hidden lg:flex items-center gap-7 text-sm font-semibold text-white/85">
+              {(
+                [
+                  { id: 'menu', label: t.navMenu },
+                  { id: 'offers', label: navOffersLabel },
+                  { id: 'tracker', label: navOrdersLabel },
+                  { id: 'support', label: navAccountLabel },
+                ] as const
+              ).map((navItem) => (
+                <button
+                  key={navItem.id}
+                  type="button"
+                  onClick={() => navigateTo(navItem.id)}
+                  className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
+                    route === navItem.id
+                      ? activeTheme.navActiveClass
+                      : 'border-transparent hover:text-white'
+                  }`}
+                >
+                  {navItem.label}
+                </button>
+              ))}
+            </nav>
+
+            {/* Compact Right Utility Actions: Search, Cart w/ Badge, Language Toggle */}
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <button
+                type="button"
+                aria-label={t.searchPlaceholder}
+                onClick={() => {
+                  if (route !== 'menu') {
+                    navigateTo('menu');
+                    setCustomerSearchOpen(true);
+                  } else {
+                    setCustomerSearchOpen((prev) => !prev);
+                  }
+                }}
+                className={`min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
+                  customerSearchOpen && route === 'menu'
+                    ? `${activeTheme.pillActiveGradientClass} ${activeTheme.pillActiveTextClass}`
+                    : 'bg-white/10 hover:bg-white/20 text-white'
+                }`}
+              >
+                <Search className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                aria-label={t.cartTitle}
+                onClick={() => {
+                  if (route === 'support') navigateTo('menu');
+                  setOpenCartSignal((n) => n + 1);
+                }}
+                className="relative min-h-[38px] min-w-[38px] rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <ShoppingCart className="w-4 h-4" />
+                {cartCount > 0 && (
+                  <span className="absolute -top-1 -end-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#D91B23] text-white text-[10px] font-extrabold tabular-nums flex items-center justify-center shadow">
+                    {cartCount}
+                  </span>
+                )}
+              </button>
+
+              {/* Compact Language Toggle */}
+              <div className="flex items-center gap-1 rounded-xl border border-white/20 bg-white/10 px-2 min-h-[38px]">
+                <Globe className={`w-3.5 h-3.5 ${activeTheme.accentTextClass} shrink-0`} />
+                <select
+                  aria-label="Language"
+                  value={lang}
+                  onChange={(e) => setLang(e.target.value as Language)}
+                  className="bg-transparent text-[11px] sm:text-xs font-bold text-white focus:outline-none cursor-pointer max-w-[56px]"
+                >
+                  {headerLanguages.map((item) => (
+                    <option key={item.code} value={item.code} style={{ backgroundColor: activeTheme.primaryHex, color: '#FFFFFF' }}>
+                      {item.shortLabel}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </div>
+        </header>
+      )}
 
       {/* Main Content */}
       <main className="flex-1">
-        {(route === 'menu' || route === 'tracker') && (
+        {!isAdminApp && (
           <CustomerMenuView
             lang={lang}
             onLanguageChange={setLang}
@@ -5163,7 +5284,11 @@ export default function App() {
             onLookupOrder={handleLookupOrder}
             onSubmitReview={handleSubmitReview}
             onOpenReceipt={(o) => setReceiptOrder(o)}
-            subView={route === 'tracker' ? 'tracker' : 'menu'}
+            subView={
+              route === 'offers' || route === 'tracker' || route === 'support'
+                ? route
+                : 'menu'
+            }
             onChangeSubView={(v) => navigateTo(v)}
             alertsEnabled={alertsEnabled}
             onEnableAlerts={handleEnableAlerts}
@@ -5172,10 +5297,30 @@ export default function App() {
             closeModalSignal={closeModalSignal}
             onModalStateChange={setMenuModalOpen}
             onCartCountChange={setCartCount}
+            searchOpen={customerSearchOpen}
+            onToggleSearch={() => setCustomerSearchOpen((prev) => !prev)}
+            accountExtraSlot={
+              route === 'support' ? (
+                <Suspense
+                  fallback={
+                    <div className="py-6 text-center text-xs text-slate-500">...</div>
+                  }
+                >
+                  <SupportAndMobileView
+                    lang={lang}
+                    tickets={tickets}
+                    isAdmin={false}
+                    showContactDetails={settings.showContactDetails !== false}
+                    onSubmitTicket={handleSubmitTicket}
+                    onResolveTicket={handleResolveTicket}
+                  />
+                </Suspense>
+              ) : null
+            }
           />
         )}
 
-        {route === 'admin' && (
+        {isAdminApp && (
           <Suspense
             fallback={
               <div className="max-w-7xl mx-auto px-4 py-12 text-center text-sm text-slate-500">
@@ -5327,108 +5472,63 @@ export default function App() {
               onSaveStaffInvite={handleSaveStaffInvite}
               onDeleteStaffInvite={handleDeleteStaffInvite}
               onOpenReceipt={(o) => setReceiptOrder(o)}
-              onBackToMenu={() => navigateTo('menu')}
+              onBackToMenu={() => {}}
               onRefreshOrders={handleRefreshOrders}
               externalEditingOrder={externalEditingOrder}
               onClearExternalEditingOrder={() => setExternalEditingOrder(null)}
             />
           </Suspense>
         )}
-
-        {route === 'support' && (
-          <Suspense
-            fallback={
-              <div className="max-w-6xl mx-auto px-4 py-12 text-center text-sm text-slate-500">
-                ...
-              </div>
-            }
-          >
-            <SupportAndMobileView
-              lang={lang}
-              tickets={tickets}
-              isAdmin={isOwnerOrManager}
-              showContactDetails={settings.showContactDetails !== false}
-              onSubmitTicket={handleSubmitTicket}
-              onResolveTicket={handleResolveTicket}
-            />
-          </Suspense>
-        )}
       </main>
 
-      {/* Luxury Bottom Dock with Safe-Area Bottom Inset */}
-      {route !== 'admin' && (
+      {/* Super-App 4-Tab Sticky Bottom Navigation Bar (Customer Only — Zero Admin Links) */}
+      {!isAdminApp && (
         <nav
           aria-label="Customer Navigation"
-          className={`no-print fixed bottom-0 left-0 right-0 z-40 ${activeTheme.dockBgClass} ${activeTheme.dockTextClass} border-t-2 ${activeTheme.dockBorderClass} shadow-[0_-6px_24px_rgba(0,0,0,0.28)]`}
+          className="no-print fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/90 shadow-[0_-6px_24px_rgba(5,56,76,0.08)]"
           style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
         >
-          <div className="max-w-4xl mx-auto px-1.5 sm:px-4 h-16 grid grid-cols-[1fr_1fr_1fr_1fr_auto] items-center gap-0.5 sm:gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                navigateTo('menu');
-                if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className={`min-w-0 flex flex-col items-center justify-center gap-0.5 py-1 px-0.5 text-[10px] sm:text-xs font-semibold transition-colors cursor-pointer ${
-                route === 'menu' ? activeTheme.dockTextClass : 'text-white/75 hover:text-white'
-              }`}
-            >
-              <Home className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
-              <span className="truncate max-w-full">{t.navMenu}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                navigateTo('menu');
-                setOpenCartSignal((n) => n + 1);
-              }}
-              className={`relative min-w-0 flex flex-col items-center justify-center gap-0.5 py-1 px-0.5 text-[10px] sm:text-xs font-semibold text-white/85 hover:text-white border-s ${activeTheme.dockBorderClass} transition-colors cursor-pointer`}
-            >
-              <span className="relative inline-flex">
-                <ShoppingCart className={`w-4 h-4 sm:w-5 sm:h-5 shrink-0 ${activeTheme.dockTextClass}`} />
-                {cartCount > 0 && (
-                  <span className=" -top-1.5 -end-2.5 absolute min-w-[16px] h-[16px] px-1 rounded-full bg-[#B91C1C] text-white text-[9px] font-bold flex items-center justify-center">
-                    {cartCount}
+          <div className="max-w-lg mx-auto px-2 h-16 grid grid-cols-4 items-center gap-1">
+            {(
+              [
+                { id: 'menu', label: t.navMenu, icon: Home },
+                { id: 'offers', label: navOffersLabel, icon: Sparkles },
+                { id: 'tracker', label: navOrdersLabel, icon: Clock },
+                { id: 'support', label: navAccountLabel, icon: UserRound },
+              ] as const
+            ).map((tab) => {
+              const Icon = tab.icon;
+              const active = route === tab.id;
+              const showOrderDot =
+                tab.id === 'tracker' &&
+                Boolean(activeOrder) &&
+                activeOrder?.status !== 'served' &&
+                activeOrder?.status !== 'cancelled';
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    navigateTo(tab.id);
+                    if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="min-h-[48px] flex flex-col items-center justify-center gap-1 px-1 text-[11px] font-bold transition-colors cursor-pointer"
+                  style={{ color: active ? activeTheme.primaryHex : '#64748B' }}
+                >
+                  <span
+                    className={`relative inline-flex items-center justify-center w-11 h-7 rounded-full transition-colors ${
+                      active ? 'bg-sky-100/90' : ''
+                    }`}
+                  >
+                    <Icon className="w-[18px] h-[18px] shrink-0" strokeWidth={active ? 2.4 : 1.9} />
+                    {showOrderDot && (
+                      <span className="absolute top-0.5 end-2 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white" />
+                    )}
                   </span>
-                )}
-              </span>
-              <span className="truncate max-w-full">{t.myOrderTab}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => navigateTo('tracker')}
-              className={`min-w-0 flex flex-col items-center justify-center gap-0.5 py-1 px-0.5 text-[10px] sm:text-xs font-semibold border-s ${activeTheme.dockBorderClass} transition-colors cursor-pointer ${
-                route === 'tracker' ? activeTheme.dockTextClass : 'text-white/80 hover:text-white'
-              }`}
-            >
-              <Clock className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
-              <span className="truncate max-w-full">{t.navTracker}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => navigateTo('support')}
-              className={`min-w-0 flex flex-col items-center justify-center gap-0.5 py-1 px-0.5 text-[10px] sm:text-xs font-semibold border-s ${activeTheme.dockBorderClass} transition-colors cursor-pointer ${
-                route === 'support' ? activeTheme.dockTextClass : 'text-white/80 hover:text-white'
-              }`}
-            >
-              <Info className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
-              <span className="truncate max-w-full">{t.navSupport}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                navigateTo('menu');
-                setOpenQrSignal((n) => n + 1);
-              }}
-              className={`shrink-0 ms-0.5 sm:ms-2 px-2.5 sm:px-4 py-2 rounded-xl ${activeTheme.dockQrBtnClass} border shadow-md hover:brightness-105 transition-all flex items-center gap-1.5 text-[11px] sm:text-xs font-extrabold whitespace-nowrap cursor-pointer`}
-            >
-              <QrCode className="w-4 h-4 shrink-0" />
-              <span>{t.scanQrTab}</span>
-            </button>
+                  <span className="truncate max-w-full leading-none">{tab.label}</span>
+                </button>
+              );
+            })}
           </div>
         </nav>
       )}
@@ -5442,7 +5542,7 @@ export default function App() {
             lang={lang}
             onClose={() => setReceiptOrder(null)}
             onEditInvoice={
-              (isStaff || isDemoMode) && effectiveRole !== 'barista'
+              isAdminApp && (isStaff || isDemoMode) && effectiveRole !== 'barista'
                 ? (ord) => {
                     setExternalEditingOrder(ord);
                     navigateTo('admin');

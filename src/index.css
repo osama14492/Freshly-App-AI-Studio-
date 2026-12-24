@@ -31,6 +31,14 @@
   font-variant-numeric: tabular-nums;
 }
 
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* Scoped Print Targets: Thermal Receipt, Formatted Sales Report, and Single QR Card */
 @media print {
   * {

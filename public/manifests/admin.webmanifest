@@ -1,0 +1,32 @@
+{
+  "id": "/admin-app",
+  "name": "FRESHLY Admin",
+  "short_name": "FRESHLY Admin",
+  "description": "FRESHLY Operations & Management Console — Live orders, POS, menu management, inventory, custody, and reports.",
+  "theme_color": "#042433",
+  "background_color": "#042433",
+  "display": "standalone",
+  "orientation": "any",
+  "start_url": "/admin-app",
+  "scope": "/",
+  "icons": [
+    {
+      "src": "/icons/admin-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/admin-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/admin-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

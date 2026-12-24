@@ -1159,6 +1159,28 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     [orders]
   );
 
+  const kpiSummary = useMemo(() => {
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0).getTime();
+    let todayCount = 0;
+    let todayServed = 0;
+    let todayRevenue = 0;
+    let activeQueue = 0;
+    for (const o of orders) {
+      if (o.status === 'pending' || o.status === 'preparing' || o.status === 'ready') {
+        activeQueue += 1;
+      }
+      const ts = getOrderTimestampMs(o.createdAt);
+      if (ts >= startOfToday && o.status !== 'cancelled') {
+        todayCount += 1;
+        if (o.status === 'served') todayServed += 1;
+        todayRevenue += convertAmount(o.totalAmount, o.currency, currency, settings);
+      }
+    }
+    const availableItems = items.filter((i) => i.available).length;
+    return { todayCount, todayServed, todayRevenue, activeQueue, totalItems: items.length, availableItems };
+  }, [orders, items, currency, settings]);
+
   const filteredOrders = useMemo(() => {
     if (orderFilter === 'all') return orders;
     return orders.filter((o) => o.status === orderFilter);
@@ -2064,6 +2086,16 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             <BellRing className="w-3.5 h-3.5 text-[#0284C7]" />
             <span>{t.kitchenBellTest}</span>
           </button>
+          {effectivePerms.menu && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('qr')}
+              className="min-h-[40px] px-3.5 rounded-xl bg-sky-50 border border-sky-200 text-xs font-bold text-[#05384C] flex items-center gap-1.5 hover:bg-sky-100 cursor-pointer"
+            >
+              <QrCode className="w-3.5 h-3.5 text-[#0284C7]" />
+              <span>{lang === 'ar' ? 'باركود المنيو QR' : 'Table QR'}</span>
+            </button>
+          )}
           {isAdmin ? (
             <button
               onClick={onSignOut}
@@ -2149,8 +2181,79 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         </div>
       )}
 
+      {/* Live Admin KPI Summary Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wide truncate">
+              {lang === 'ar' ? 'طلبات اليوم' : "Today's Orders"}
+            </div>
+            <div className="mt-1.5 text-2xl font-extrabold text-[#05384C] tabular-nums">
+              {kpiSummary.todayCount}
+            </div>
+            <div className="mt-1 text-[11px] font-medium text-emerald-700 tabular-nums">
+              {lang === 'ar' ? `تم تسليم ${kpiSummary.todayServed}` : `${kpiSummary.todayServed} served`}
+            </div>
+          </div>
+          <div className="w-10 h-10 rounded-xl bg-sky-50 border border-sky-100 flex items-center justify-center shrink-0">
+            <ShoppingCart className="w-5 h-5 text-[#0284C7]" />
+          </div>
+        </div>
+
+        <div className={`bg-white border rounded-2xl p-4 shadow-2xs flex items-start justify-between gap-3 ${kpiSummary.activeQueue > 0 ? 'border-amber-300' : 'border-slate-200/90'}`}>
+          <div className="min-w-0">
+            <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wide truncate">
+              {lang === 'ar' ? 'قيد الانتظار والتجهيز' : 'Active Queue'}
+            </div>
+            <div className={`mt-1.5 text-2xl font-extrabold tabular-nums ${kpiSummary.activeQueue > 0 ? 'text-amber-700' : 'text-[#05384C]'}`}>
+              {kpiSummary.activeQueue}
+            </div>
+            <div className="mt-1 text-[11px] font-medium text-slate-500 tabular-nums">
+              {lang === 'ar' ? `${pendingOrders.length} جديد · ${heldOrders.length} معلّق` : `${pendingOrders.length} new · ${heldOrders.length} held`}
+            </div>
+          </div>
+          <div className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${kpiSummary.activeQueue > 0 ? 'bg-amber-50 border-amber-200' : 'bg-slate-50 border-slate-100'}`}>
+            <BellRing className={`w-5 h-5 ${kpiSummary.activeQueue > 0 ? 'text-amber-600' : 'text-slate-400'}`} />
+          </div>
+        </div>
+
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wide truncate">
+              {lang === 'ar' ? 'مبيعات اليوم' : "Today's Revenue"}
+            </div>
+            <div className="mt-1.5 text-xl sm:text-2xl font-extrabold text-[#05384C] tabular-nums truncate">
+              {formatMoney(kpiSummary.todayRevenue, currency, lang)}
+            </div>
+            <div className="mt-1 text-[11px] font-medium text-slate-500 tabular-nums">
+              {currency} · {lang === 'ar' ? 'غير شامل الملغى' : 'Excl. cancelled'}
+            </div>
+          </div>
+          <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200/80 flex items-center justify-center shrink-0">
+            <TrendingUp className="w-5 h-5 text-[#B47D12]" />
+          </div>
+        </div>
+
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wide truncate">
+              {lang === 'ar' ? 'أصناف المنيو' : 'Menu Items'}
+            </div>
+            <div className="mt-1.5 text-2xl font-extrabold text-[#05384C] tabular-nums">
+              {kpiSummary.totalItems}
+            </div>
+            <div className="mt-1 text-[11px] font-medium text-emerald-700 tabular-nums">
+              {lang === 'ar' ? `${kpiSummary.availableItems} متاح حالياً` : `${kpiSummary.availableItems} available`}
+            </div>
+          </div>
+          <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-100 flex items-center justify-center shrink-0">
+            <Coffee className="w-5 h-5 text-emerald-700" />
+          </div>
+        </div>
+      </div>
+
       {/* Admin Navigation Tabs */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1">
+      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
         {tabs.map((tb) => {
           const Icon = tb.icon;
           const active = activeTab === tb.id;
@@ -2354,16 +2457,20 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         <div className="text-[10px] text-slate-500 font-mono-tabular">
                           {eq.EGP} EGP · €{eq.EUR.toFixed(2)} · ${eq.USD.toFixed(2)}
                         </div>
-                        <div className="text-xs mt-1 flex items-center justify-end gap-1.5">
+                        <div className="text-xs mt-1.5 flex items-center justify-end gap-1.5 flex-wrap">
                           <span
-                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
-                              order.status === 'on_hold'
-                                ? 'bg-amber-100 text-amber-900 border border-amber-300'
-                                : order.status === 'cancelled'
-                                  ? 'bg-rose-100 text-rose-800'
-                                  : order.status === 'served'
-                                    ? 'bg-emerald-100 text-emerald-800'
-                                    : 'bg-sky-100 text-[#0B4F6C]'
+                            className={`px-2.5 py-0.5 rounded-lg border text-[10px] font-extrabold tracking-wide ${
+                              order.status === 'pending'
+                                ? 'bg-rose-50 text-rose-800 border-rose-200'
+                                : order.status === 'preparing'
+                                  ? 'bg-sky-50 text-sky-900 border-sky-200'
+                                  : order.status === 'ready'
+                                    ? 'bg-teal-50 text-teal-900 border-teal-200'
+                                    : order.status === 'on_hold'
+                                      ? 'bg-amber-50 text-amber-900 border-amber-300'
+                                      : order.status === 'cancelled'
+                                        ? 'bg-slate-100 text-slate-600 border-slate-300'
+                                        : 'bg-emerald-50 text-emerald-800 border-emerald-200'
                             }`}
                           >
                             {order.status === 'pending'
@@ -2378,7 +2485,17 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                                       ? t.statusServed
                                       : t.statusCancelled}
                           </span>
-                          <span className="text-[11px] text-slate-500">{order.paymentStatus}</span>
+                          <span
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                              order.paymentStatus === 'paid'
+                                ? 'bg-emerald-50/70 text-emerald-700 border-emerald-200/80'
+                                : order.paymentStatus === 'pending_gateway'
+                                  ? 'bg-amber-50/70 text-amber-800 border-amber-200/80'
+                                  : 'bg-slate-50 text-slate-600 border-slate-200'
+                            }`}
+                          >
+                            {order.paymentStatus}
+                          </span>
                         </div>
                       </div>
                     </div>
@@ -4608,35 +4725,35 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               </button>
             </div>
 
-            {/* Direct Customer App Link & Instant Install Share Card */}
+            {/* Direct Customer QR Menu Link (Instant Mobile Web Page) */}
             <div className="p-4 rounded-2xl bg-emerald-50/75 border border-emerald-200 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="text-xs font-extrabold text-emerald-950 flex items-center gap-1.5">
                   <Share2 className="w-4 h-4 text-emerald-700" />
                   <span>
                     {lang === 'ar'
-                      ? 'لينك التطبيق المباشر للعميل (للتثبيت والطلب فوراً)'
-                      : 'Direct Customer App Link (Install & Order)'}
+                      ? 'رابط منيو العملاء المباشر (صفحة ويب فورية عبر QR)'
+                      : 'Public Customer Menu URL (Instant QR Web Page)'}
                   </span>
                 </div>
               </div>
               <p className="text-[11px] text-emerald-900 leading-relaxed">
                 {lang === 'ar'
-                  ? 'أرسل هذا الرابط للعميل: يفتح المنيو مباشرة بدون تسجيل دخول، ويمكنه تثبيت التطبيق على هاتفه وطلب الأوردر فوراً مع بقاء كل بيانات وأسعار Firebase كما هي.'
-                  : 'Share this link with customers: opens the live menu with no login, allows instant phone app install & ordering, and keeps all Firebase prices and data intact.'}
+                  ? 'افتح أو انسخ أو اطبع باركود هذا الرابط للطاولات: يفتح المنيو مباشرة في متصفح العميل بسرعة فائقة دون تثبيت أي تطبيق ودون تسجيل دخول.'
+                  : 'Copy or print this table QR link: opens the customer menu instantly in the browser at "/" with no app install and no login required.'}
               </p>
               <div className="flex items-center gap-2">
                 <code
                   dir="ltr"
                   className="flex-1 text-left px-2.5 py-2 rounded-lg bg-[#06283D] text-sky-100 font-mono-tabular text-[11px] truncate"
                 >
-                  {PUBLIC_STOREFRONT_ORIGIN}
+                  {activeQrUrl}
                 </code>
                 <button
                   type="button"
                   onClick={() => {
                     if (typeof navigator !== 'undefined' && navigator.clipboard) {
-                      navigator.clipboard.writeText(PUBLIC_STOREFRONT_ORIGIN);
+                      navigator.clipboard.writeText(activeQrUrl);
                       setCopiedUrl(true);
                       setTimeout(() => setCopiedUrl(false), 2000);
                     }
@@ -4651,8 +4768,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 <a
                   href={`https://wa.me/?text=${encodeURIComponent(
                     lang === 'ar'
-                      ? `مرحباً بكم في ${settingsDraft.cafeName} 🍹\nتصفح المنيو وحمّل التطبيق واطلب أوردرك الآن:\n${PUBLIC_STOREFRONT_ORIGIN}`
-                      : `Welcome to ${settingsDraft.cafeName} 🍹\nBrowse our menu, install the app & order now:\n${PUBLIC_STOREFRONT_ORIGIN}`
+                      ? `مرحباً بكم في ${settingsDraft.cafeName} 🍹\nتصفح المنيو واطلب أوردرك مباشرة:\n${activeQrUrl}`
+                      : `Welcome to ${settingsDraft.cafeName} 🍹\nBrowse our menu & order instantly:\n${activeQrUrl}`
                   )}`}
                   target="_blank"
                   rel="noopener noreferrer"

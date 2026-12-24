@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Anchor,
@@ -23,6 +23,7 @@ import {
   Sparkles,
   Star,
   Tag,
+  UserRound,
   Volume2,
   VolumeX,
   Wallet,
@@ -44,7 +45,6 @@ import {
 } from '../types/cafe';
 import {
   CATEGORY_THUMBNAILS,
-  OCEAN_BACKDROP_IMAGE_PATH,
   YACHT_HERO_IMAGE_PATH,
 } from '../data/seedData';
 import { TRANSLATIONS } from '../i18n/translations';
@@ -62,8 +62,9 @@ import {
 import { CoastalLogo } from './CoastalLogo';
 import { getAppTheme } from '../constants/themes';
 import { getCustomerMenuQrUrl } from '../utils/capacitorBridge';
-import { PWAInstallButton } from './PWAInstallButton';
 import { startPromoAdAudio, stopPromoAdAudio } from '../utils/audioAndAlerts';
+
+export type CustomerSubView = 'menu' | 'offers' | 'tracker' | 'support';
 
 interface CustomerMenuViewProps {
   lang: Language;
@@ -97,8 +98,8 @@ interface CustomerMenuViewProps {
     comment: string;
   }) => Promise<void>;
   onOpenReceipt: (order: CafeOrder) => void;
-  subView: 'menu' | 'tracker';
-  onChangeSubView: (v: 'menu' | 'tracker') => void;
+  subView: CustomerSubView;
+  onChangeSubView: (v: CustomerSubView) => void;
   alertsEnabled: boolean;
   onEnableAlerts: () => void;
   openCartSignal?: number;
@@ -106,6 +107,9 @@ interface CustomerMenuViewProps {
   closeModalSignal?: number;
   onModalStateChange?: (open: boolean) => void;
   onCartCountChange?: (count: number) => void;
+  searchOpen?: boolean;
+  onToggleSearch?: () => void;
+  accountExtraSlot?: React.ReactNode;
 }
 
 export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
@@ -135,17 +139,22 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
   closeModalSignal = 0,
   onModalStateChange,
   onCartCountChange,
+  searchOpen = false,
+  onToggleSearch,
+  accountExtraSlot = null,
 }) => {
   const t = TRANSLATIONS[lang];
   const theme = useMemo(() => getAppTheme(settings.appTheme), [settings.appTheme]);
+  const isRtl = lang === 'ar';
 
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [visibleLimit, setVisibleLimit] = useState<number>(6);
+  const [visibleLimit, setVisibleLimit] = useState<number>(12);
   const [cart, setCart] = useState<CartEntry[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
   const [selectedItem, setSelectedItem] = useState<MenuItem | null>(null);
   const [addedFeedbackId, setAddedFeedbackId] = useState<string | null>(null);
+  const [heroSlideIdx, setHeroSlideIdx] = useState(0);
 
   // Checkout state
   const [customerAlias, setCustomerAlias] = useState('');
@@ -163,10 +172,12 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
   const [orderSubmitError, setOrderSubmitError] = useState<string | null>(null);
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [promoSlideIdx, setPromoSlideIdx] = useState(0);
-  const [promoPopupDismissed, setPromoPopupDismissed] = useState(false);
+  const [promoModalOpen, setPromoModalOpen] = useState(false);
   const [promoSoundMuted, setPromoSoundMuted] = useState(false);
   const [promoAutoplayBlocked, setPromoAutoplayBlocked] = useState(false);
 
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const heroTrackRef = useRef<HTMLDivElement | null>(null);
   const menuQrUrl = getCustomerMenuQrUrl();
 
   // Tracker lookup state
@@ -178,12 +189,21 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
   const [reviewComment, setReviewComment] = useState('');
   const [submittingReview, setSubmittingReview] = useState(false);
 
+  // Focus search input when opened from header
+  useEffect(() => {
+    if (searchOpen && subView === 'menu') {
+      const id = setTimeout(() => searchInputRef.current?.focus(), 60);
+      return () => clearTimeout(id);
+    }
+    return undefined;
+  }, [searchOpen, subView]);
+
   const activeDeal = useMemo(() => deals.find((d) => d.active) || null, [deals]);
 
   const todaysOfferItems = useMemo(() => {
     const featured = items.filter((i) => i.featured && i.available);
     const pool = featured.length >= 4 ? featured : items.filter((i) => i.available);
-    return pool.slice(0, 8);
+    return pool.slice(0, 12);
   }, [items]);
 
   const filteredItems = useMemo(() => {
@@ -216,6 +236,14 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
     return map;
   }, [reviews]);
 
+  const cartQtyMap = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const entry of cart) {
+      map[entry.item.id] = entry.qty;
+    }
+    return map;
+  }, [cart]);
+
   const addToCart = (item: MenuItem) => {
     if (!item.available) return;
     setCart((prev) => {
@@ -226,7 +254,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
       return [...prev, { item, qty: 1 }];
     });
     setAddedFeedbackId(item.id);
-    setTimeout(() => setAddedFeedbackId((curr) => (curr === item.id ? null : curr)), 1200);
+    setTimeout(() => setAddedFeedbackId((curr) => (curr === item.id ? null : curr)), 900);
   };
 
   const updateCartQty = (itemId: string, delta: number) => {
@@ -257,7 +285,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
       setCartOpen(false);
       setQrModalOpen(false);
       stopPromoAdAudio();
-      setPromoPopupDismissed(true);
+      setPromoModalOpen(false);
     }
   }, [closeModalSignal]);
 
@@ -269,7 +297,6 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
     const d = raw && /^\d{4}-\d{2}-\d{2}$/.test(raw) ? new Date(`${raw}T12:00:00`) : new Date();
     return d.toLocaleDateString(localeCode, {
       weekday: 'short',
-      year: 'numeric',
       month: 'short',
       day: 'numeric',
     });
@@ -288,34 +315,25 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
       month: 'long',
       day: 'numeric',
     });
-    return {
-      enabled,
-      autoDate,
-      images,
-      title,
-      desc,
-      categoryId,
-      todayDate,
-    };
+    return { enabled, autoDate, images, title, desc, categoryId, todayDate };
   }, [settings, lang, localeCode]);
 
   const safePromoIdx = promoAd.images.length > 0 ? promoSlideIdx % promoAd.images.length : 0;
   const hasPromoAdContent = promoAd.images.length > 0 || Boolean(promoAd.title) || Boolean(promoAd.desc);
-  const adPopupOpen = subView === 'menu' && promoAd.enabled && hasPromoAdContent && !promoPopupDismissed;
   const promoSoundActive = settings.promoAdSoundEnabled !== false;
 
   const closePromoPopup = () => {
     stopPromoAdAudio();
     setPromoAutoplayBlocked(false);
-    setPromoPopupDismissed(true);
+    setPromoModalOpen(false);
   };
 
   useEffect(() => {
-    onModalStateChange?.(Boolean(selectedItem || cartOpen || qrModalOpen || adPopupOpen));
-  }, [selectedItem, cartOpen, qrModalOpen, adPopupOpen, onModalStateChange]);
+    onModalStateChange?.(Boolean(selectedItem || cartOpen || qrModalOpen || promoModalOpen));
+  }, [selectedItem, cartOpen, qrModalOpen, promoModalOpen, onModalStateChange]);
 
   useEffect(() => {
-    if (!adPopupOpen || !promoSoundActive || promoSoundMuted) {
+    if (!promoModalOpen || !promoSoundActive || promoSoundMuted) {
       stopPromoAdAudio();
       setPromoAutoplayBlocked(false);
       return;
@@ -376,7 +394,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
       stopPromoAdAudio();
     };
   }, [
-    adPopupOpen,
+    promoModalOpen,
     promoSoundActive,
     promoSoundMuted,
     settings.promoAdSoundPreset,
@@ -390,6 +408,36 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
     { code: 'fr', label: 'FR', flag: '🇫🇷' },
     { code: 'ru', label: 'RU', flag: '🇷🇺' },
   ];
+
+  // Build Hero Carousel slides from real FRESHLY data
+  const heroSlides = useMemo(() => {
+    const slides: Array<{
+      id: string;
+      kind: 'promo' | 'deal' | 'brand';
+    }> = [];
+    if (promoAd.enabled && hasPromoAdContent) {
+      slides.push({ id: 'promo_spotlight', kind: 'promo' });
+    }
+    if (activeDeal) {
+      slides.push({ id: `deal_${activeDeal.id}`, kind: 'deal' });
+    }
+    slides.push({ id: 'brand_hero', kind: 'brand' });
+    return slides;
+  }, [promoAd.enabled, hasPromoAdContent, activeDeal]);
+
+  const safeHeroIdx = heroSlides.length > 0 ? heroSlideIdx % heroSlides.length : 0;
+
+  const goToHeroSlide = (nextIdx: number) => {
+    const clamped = ((nextIdx % heroSlides.length) + heroSlides.length) % heroSlides.length;
+    setHeroSlideIdx(clamped);
+    const el = heroTrackRef.current;
+    if (el) {
+      el.scrollTo({
+        left: clamped * el.clientWidth * (isRtl ? -1 : 1),
+        behavior: 'smooth',
+      });
+    }
+  };
 
   const cartCalculations = useMemo(() => {
     const rawSubtotal = cart.reduce(
@@ -435,6 +483,19 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
         text: lang === 'ar' ? 'كود الخصم غير صالح أو منتهي' : 'Invalid or inactive promo code',
       });
     }
+  };
+
+  const applyDealAndOpenCart = (deal: ExclusiveDeal) => {
+    setPromoInput(deal.promoCode);
+    setAppliedDeal(deal);
+    setPromoFeedback({
+      ok: true,
+      text:
+        lang === 'ar'
+          ? `تم تطبيق خصم ${deal.discountPercent}% (${deal.promoCode})`
+          : `Applied ${deal.discountPercent}% off (${deal.promoCode})`,
+    });
+    setCartOpen(true);
   };
 
   const handleCheckout = async (e: React.FormEvent) => {
@@ -504,7 +565,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
 
   const selectCategoryAndScroll = (categoryId: string) => {
     setSelectedCategory(categoryId);
-    setVisibleLimit(categoryId === 'all' ? 6 : 200);
+    setVisibleLimit(categoryId === 'all' ? 12 : 200);
     const el = document.getElementById('coastal-menu');
     if (el) {
       el.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -513,733 +574,1114 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
 
   const equivalents = getAllCurrencyEquivalents(cartCalculations.total, currency, settings);
 
-  if (subView === 'tracker') {
-    const steps: Array<{ key: CafeOrder['status']; label: string }> = [
-      { key: 'pending', label: t.statusPending },
-      { key: 'preparing', label: t.statusPreparing },
-      { key: 'ready', label: t.statusReady },
-      { key: 'served', label: t.statusServed },
-    ];
-    const currentIndex = activeOrder
-      ? steps.findIndex((s) => s.key === activeOrder.status)
-      : -1;
+  // Reusable Product Card with Inline Quantity Stepper
+  const renderProductCard = (item: MenuItem, opts?: { compact?: boolean; badge?: string }) => {
+    const unitPrice = getItemPriceInCurrency(item, currency, settings);
+    const qty = cartQtyMap[item.id] || 0;
+    const revStats = reviewStatsByItem[item.id];
+    const isAdded = addedFeedbackId === item.id;
+    const cat = categories.find((c) => c.id === item.categoryId);
 
     return (
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 py-8 pb-28">
-        <div className="bg-white border border-sky-200 rounded-2xl p-6 sm:p-8 shadow-sm">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-sky-100">
-            <div>
-              <h2 className="text-xl sm:text-2xl font-bold text-[#05384C]">{t.trackOrderTitle}</h2>
-              <p className="text-sm text-slate-500 mt-1">{t.noLoginBadge}</p>
-            </div>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (lookupInput.trim()) onLookupOrder(lookupInput.trim());
-              }}
-              className="flex items-center gap-2"
-            >
-              <input
-                type="text"
-                value={lookupInput}
-                onChange={(e) => setLookupInput(e.target.value)}
-                placeholder={t.trackPlaceholder}
-                className="min-h-[44px] px-3.5 rounded-xl border border-sky-200 bg-[#F4FAFC] text-sm text-[#05384C] focus:outline-none focus:border-[#0284C7] w-44 sm:w-52"
+      <article
+        key={opts?.compact ? `pick_${item.id}` : item.id}
+        className={`bg-white border border-slate-200/85 rounded-2xl overflow-hidden flex flex-col justify-between transition-all hover:shadow-md ${
+          opts?.compact ? 'w-[168px] sm:w-[192px] shrink-0 snap-start' : ''
+        }`}
+      >
+        <div>
+          <button
+            type="button"
+            onClick={() => setSelectedItem(item)}
+            className={`relative aspect-square w-full ${theme.surfaceSoftBgClass} overflow-hidden block text-start cursor-pointer`}
+          >
+            {item.imageUrl ? (
+              <img
+                src={resolveAssetUrl(item.imageUrl)}
+                alt={getItemName(item, lang)}
+                loading="lazy"
+                decoding="async"
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover transition-transform duration-300 hover:scale-[1.03]"
               />
-              <button
-                type="submit"
-                className="min-h-[44px] px-4 rounded-xl bg-[#05384C] text-white text-sm font-medium hover:bg-[#084C64] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                {t.trackBtn}
-              </button>
-            </form>
-          </div>
-
-          {!activeOrder ? (
-            <div className="py-12 text-center">
-              <Anchor className="w-10 h-10 text-sky-400 mx-auto" />
-              <p className="mt-3 text-sm text-slate-600">{t.noActiveOrder}</p>
-              <button
-                onClick={() => onChangeSubView('menu')}
-                className="mt-5 min-h-[44px] px-6 rounded-xl bg-gradient-to-b from-[#F5D27A] to-[#C88E1D] text-[#05293A] text-sm font-bold hover:brightness-105 transition-all cursor-pointer"
-              >
-                {t.heroCta}
-              </button>
-            </div>
-          ) : (
-            <div className="pt-6 space-y-6">
-              <div className="flex flex-wrap items-center justify-between gap-4 bg-[#F4FAFC] border border-sky-100 rounded-xl p-4">
-                <div>
-                  <div className="text-xs text-slate-500">
-                    {activeOrder.orderNumber} · {t.roomLabel} {activeOrder.tableNumber} ·{' '}
-                    {activeOrder.customerAlias}
-                  </div>
-                  <div className="text-lg font-bold text-[#05384C] mt-1">
-                    {activeOrder.status === 'cancelled'
-                      ? t.statusCancelled
-                      : activeOrder.status === 'on_hold'
-                        ? t.statusOnHold
-                        : steps[Math.max(0, currentIndex)]?.label}
-                  </div>
-                </div>
-                <div className="text-end">
-                  <div className="text-lg font-bold text-[#05384C] tabular-nums">
-                    {formatMoney(activeOrder.totalAmount, activeOrder.currency, lang)}
-                  </div>
-                  <div className="text-xs text-slate-500">
-                    {activeOrder.paymentMethod.toUpperCase()} ·{' '}
-                    {activeOrder.paymentStatus === 'pending_gateway'
-                      ? lang === 'ar'
-                        ? 'بانتظار السحب بالفيزا / البوابة'
-                        : 'Pending Visa / NFC'
-                      : activeOrder.paymentStatus}
-                  </div>
-                </div>
+            ) : (
+              <div className={`w-full h-full flex flex-col items-center justify-center ${theme.primaryTextClass} opacity-50 gap-1.5 p-3`}>
+                <Waves className="w-7 h-7" />
+                <span className="text-[11px] font-medium line-clamp-1">{getItemName(item, lang)}</span>
               </div>
+            )}
 
-              {pendingCheckoutUrl && activeOrder.paymentStatus === 'pending_gateway' && (
-                <div className="p-4 rounded-2xl bg-sky-50 border border-sky-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="text-xs text-[#05384C]">
-                    <div className="font-bold">
-                      {lang === 'ar'
-                        ? 'بوابة الدفع بالفيزا جاهزة لإتمام السداد'
-                        : 'Secure Visa Payment Gateway Ready'}
-                    </div>
-                    <div className="text-slate-600 mt-0.5">
-                      {lang === 'ar'
-                        ? 'اضغط الزر لإتمام الدفع بالفيزا بأمان، وسيصل إشعار التأكيد للكاشير.'
-                        : 'Tap to complete your Visa payment securely via the payment gateway.'}
-                    </div>
-                  </div>
-                  <a
-                    href={pendingCheckoutUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="min-h-[42px] px-4 rounded-xl bg-[#0F479C] text-white text-xs font-extrabold flex items-center justify-center gap-2 hover:brightness-110 shrink-0"
-                  >
-                    <CreditCard className="w-4 h-4" />
-                    <span>{lang === 'ar' ? 'ادفع بالفيزا الآن' : 'Pay by Visa Now'}</span>
-                  </a>
-                </div>
-              )}
-
-              {activeOrder.status !== 'cancelled' && (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  {steps.map((step, idx) => {
-                    const done = currentIndex >= idx;
-                    return (
-                      <div
-                        key={step.key}
-                        className={`rounded-xl p-3.5 border transition-colors ${
-                          done
-                            ? 'bg-sky-50 border-[#0284C7] text-[#05384C]'
-                            : 'bg-white border-slate-200 text-slate-400'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-mono-tabular">0{idx + 1}</span>
-                          <CheckCircle2
-                            className={`w-4 h-4 ${done ? 'text-[#0284C7]' : 'text-slate-300'}`}
-                          />
-                        </div>
-                        <div className="mt-2 text-xs sm:text-sm font-semibold">{step.label}</div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-
-              <div className="border-t border-sky-100 pt-4 space-y-2">
-                {activeOrder.items.map((it, i) => (
-                  <div key={`${it.itemId}_${i}`} className="flex items-center justify-between text-sm">
-                    <span className="text-slate-700">
-                      {it.qty} × {it.name}
-                    </span>
-                    <span className="font-medium text-[#05384C] tabular-nums">
-                      {formatMoney(it.unitPrice * it.qty, activeOrder.currency, lang)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3 pt-2">
-                <button
-                  onClick={() => onOpenReceipt(activeOrder)}
-                  className="min-h-[44px] px-5 rounded-xl bg-[#05384C] text-white text-sm font-medium flex items-center gap-2 hover:bg-[#084C64] transition-colors cursor-pointer"
-                >
-                  <Receipt className="w-4 h-4" />
-                  <span>{t.viewReceipt}</span>
-                </button>
-                <button
-                  onClick={() => onChangeSubView('menu')}
-                  className="min-h-[44px] px-5 rounded-xl border border-sky-200 text-[#05384C] text-sm font-medium hover:bg-sky-50 transition-colors cursor-pointer"
-                >
-                  {t.navMenu}
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className={`pb-28 ${theme.menuPageBgClass}`}>
-      {/* 1. Luxury Hero Banner */}
-      <section className={`relative overflow-hidden border-b-2 ${theme.headerBorderClass} ${theme.headerBgClass}`}>
-        <img
-          src={resolveAssetUrl(YACHT_HERO_IMAGE_PATH)}
-          alt={settings.cafeName}
-          decoding="async"
-          className="absolute inset-0 w-full h-full object-cover object-center"
-        />
-        <div
-          className="absolute inset-0"
-          style={{
-            background: theme.heroOverlay,
-          }}
-        />
-
-        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 pt-5 pb-8 sm:py-8">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
-            {/* Brand Lockup (FRESHLY in Pacifico + Premier Beveridge Co) */}
-            <div className="flex items-center gap-3.5">
-              <CoastalLogo
-                palette={settings.logoPalette}
-                logoUrl={settings.logoUrl}
-                variant="goldCrest"
-                size={60}
-                className="shrink-0 drop-shadow-md"
-              />
-              <div>
-                <h1
-                  className="font-pacifico text-4xl sm:text-5xl font-normal tracking-wide leading-tight drop-shadow-[0_2px_8px_rgba(0,0,0,0.65)]"
-                  style={{
-                    background: `linear-gradient(180deg, #FFF7D1 0%, ${theme.accentLightHex} 52%, ${theme.accentHex} 100%)`,
-                    WebkitBackgroundClip: 'text',
-                    WebkitTextFillColor: 'transparent',
-                  }}
-                >
-                  FRESHLY
-                </h1>
-                <div className={`mt-0.5 text-xs sm:text-sm font-bold tracking-[0.18em] ${theme.accentTextClass} drop-shadow uppercase`}>
-                  Premier Beveridge Co
-                </div>
-              </div>
-            </div>
-
-            {/* Right Tagline Ribbon + Side-by-Side Currency & Language Buttons + Quick Actions */}
-            <div className="flex flex-col items-start md:items-end gap-3">
-              <div
-                className={`px-5 py-2 rounded-xl border ${theme.offerBannerBorderClass} ${theme.offerBannerGradientClass} ${theme.offerBannerTextClass} shadow-lg font-bold text-sm sm:text-base italic tracking-wide`}
-              >
-                {settings.tagline || 'Good Drinks... Good Mood'}
-              </div>
-
-              {/* Currency & Language Buttons Side-by-Side Directly Under Tagline */}
-              <div className="flex flex-wrap items-center gap-2">
-                <div className={`inline-flex items-center gap-1 p-1 rounded-xl ${theme.headerBgClass}/90 border ${theme.headerBorderClass} shadow-md`}>
-                  {(['EGP', 'USD', 'EUR'] as Currency[]).map((code) => {
-                    const active = currency === code;
-                    return (
-                      <button
-                        key={code}
-                        type="button"
-                        onClick={() => onCurrencyChange(code)}
-                        className={`min-h-[34px] px-3 rounded-lg text-xs font-extrabold tracking-wide transition-all cursor-pointer whitespace-nowrap ${
-                          active
-                            ? `${theme.pillActiveGradientClass} ${theme.pillActiveTextClass} shadow-sm`
-                            : `bg-white/92 ${theme.primaryTextClass} hover:bg-white`
-                        }`}
-                      >
-                        {code}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className={`inline-flex flex-wrap items-center gap-1 p-1 rounded-xl ${theme.headerBgClass}/90 border ${theme.headerBorderClass} shadow-md`}>
-                  {heroLanguages.map((item) => {
-                    const active = lang === item.code;
-                    return (
-                      <button
-                        key={item.code}
-                        type="button"
-                        onClick={() => onLanguageChange(item.code)}
-                        className={`min-h-[34px] px-2.5 rounded-lg text-[11px] sm:text-xs font-bold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap ${
-                          active
-                            ? `${theme.pillActiveGradientClass} ${theme.pillActiveTextClass} shadow-sm`
-                            : `bg-white/92 ${theme.primaryTextClass} hover:bg-white`
-                        }`}
-                      >
-                        <span>{item.label}</span>
-                        <span aria-hidden="true">{item.flag}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setQrModalOpen(true)}
-                  className={`min-h-[38px] px-3.5 rounded-xl ${theme.headerBgClass}/90 border ${theme.headerBorderClass} ${theme.accentTextClass} text-xs font-semibold flex items-center gap-2 hover:brightness-110 transition-colors cursor-pointer`}
-                >
-                  <QrCode className={`w-4 h-4 ${theme.accentTextClass}`} />
-                  <span>{t.singleQrLabel}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={onEnableAlerts}
-                  className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition-colors cursor-pointer ${
-                    alertsEnabled
-                      ? 'bg-emerald-900/85 border-emerald-300/60 text-emerald-100'
-                      : `bg-white/92 ${theme.surfaceBorderClass} ${theme.primaryTextClass} hover:bg-white`
-                  }`}
-                >
-                  <BellRing className="w-3.5 h-3.5" style={{ color: theme.secondaryHex }} />
-                  <span>{alertsEnabled ? t.alertsActive : t.enableAlerts}</span>
-                </button>
-
-                <PWAInstallButton lang={lang} variant="hero" theme={theme} />
-
-                {promoAd.enabled && hasPromoAdContent && promoPopupDismissed && (
-                  <button
-                    type="button"
-                    onClick={() => setPromoPopupDismissed(false)}
-                    className={`min-h-[38px] px-3.5 rounded-xl bg-white/92 border ${theme.surfaceBorderClass} ${theme.primaryTextClass} text-xs font-semibold flex items-center gap-1.5 hover:bg-white transition-colors cursor-pointer`}
-                  >
-                    <Sparkles className="w-3.5 h-3.5" style={{ color: theme.accentHex }} />
-                    <span>{lang === 'ar' ? 'عرض الإعلان' : 'Promo Ad'}</span>
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 2. TODAY'S OFFERS FIRST IN MENU WITH DATE */}
-      <section className={`relative overflow-hidden border-b ${theme.surfaceBorderClass}`}>
-        <img
-          src={resolveAssetUrl(OCEAN_BACKDROP_IMAGE_PATH)}
-          alt=""
-          aria-hidden="true"
-          loading="lazy"
-          decoding="async"
-          className="absolute inset-0 w-full h-full object-cover opacity-30"
-        />
-        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-7">
-          {/* Ribbon Header + Offer Date */}
-          <div className={`max-w-xl mx-auto rounded-2xl border-2 ${theme.offerBannerBorderClass} px-5 py-3.5 text-center shadow-lg ${theme.offerBannerGradientClass}`}>
-            <div className={`flex flex-wrap items-center justify-center gap-2 text-lg sm:text-2xl font-extrabold ${theme.offerBannerTextClass}`}>
-              <Star className="w-5 h-5 fill-current" />
-              <span>{settings.todaysOffersTitle?.trim() || t.todaysOffersTitle}</span>
-              <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg ${theme.headerBgClass} ${theme.accentTextClass} text-xs font-bold`}>
-                <Calendar className="w-3.5 h-3.5" />
-                <span>{formattedOfferDate}</span>
+            {opts?.badge && item.available && (
+              <span className="absolute top-2 start-2 px-2 py-0.5 rounded-lg bg-[#D91B23] text-white text-[10px] font-extrabold shadow-sm">
+                {opts.badge}
               </span>
-            </div>
-            <div className={`text-xs sm:text-sm font-semibold ${theme.offerBannerTextClass} opacity-90 mt-1`}>
-              {settings.todaysOffersSubtitle?.trim() || t.todaysOffersSub}
-            </div>
-            {activeDeal && (
-              <button
-                type="button"
-                onClick={() => {
-                  setPromoInput(activeDeal.promoCode);
-                  setAppliedDeal(activeDeal);
-                  setCartOpen(true);
-                }}
-                className={`mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-lg ${theme.headerBgClass} ${theme.accentTextClass} text-xs font-mono-tabular font-bold hover:brightness-110 cursor-pointer`}
-              >
-                <Tag className="w-3.5 h-3.5" />
-                <span>
-                  {getDealTitle(activeDeal, lang)} · {activeDeal.promoCode} (-{activeDeal.discountPercent}%)
+            )}
+
+            {!item.available && (
+              <div className="absolute inset-0 bg-slate-950/60 flex items-center justify-center">
+                <span className="text-white text-xs font-bold tracking-wide px-2.5 py-1 rounded-lg bg-slate-950/60">
+                  {t.unavailableLabel}
                 </span>
-              </button>
+              </div>
+            )}
+
+            {qty > 0 && item.available && (
+              <span
+                className="absolute top-2 end-2 min-w-[24px] h-6 px-1.5 rounded-full text-white text-[11px] font-extrabold tabular-nums flex items-center justify-center shadow"
+                style={{ backgroundColor: theme.primaryHex }}
+              >
+                {qty}
+              </span>
+            )}
+          </button>
+
+          <div className="p-2.5 sm:p-3 space-y-1">
+            {!opts?.compact && (
+              <div className="flex items-center justify-between gap-1 text-[10px] sm:text-[11px] text-slate-500">
+                <span className="truncate">{cat ? getCategoryName(cat, lang) : ''}</span>
+                <span className="inline-flex items-center gap-0.5 shrink-0 font-semibold text-slate-700 tabular-nums">
+                  <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+                  <span>{revStats ? `${revStats.avg}` : '5.0'}</span>
+                </span>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setSelectedItem(item)}
+              className="w-full text-start cursor-pointer"
+            >
+              <h3 className={`text-xs sm:text-sm font-bold leading-snug ${theme.primaryTextClass} line-clamp-1`}>
+                {getItemName(item, lang)}
+              </h3>
+            </button>
+
+            {!opts?.compact && (
+              <p className="text-[11px] text-slate-500 line-clamp-2 leading-snug min-h-[30px]">
+                {getItemDesc(item, lang)}
+              </p>
+            )}
+
+            {opts?.compact && (
+              <div className="text-[10px] text-slate-500 tabular-nums">
+                {item.prepMinutes} {t.prepMins}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Clean Price & Quick + Add / Quantity Stepper */}
+        <div className="px-2.5 sm:px-3 pb-2.5 sm:pb-3 pt-1 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className={`text-xs sm:text-sm font-extrabold tabular-nums truncate ${theme.primaryTextClass}`}>
+              {formatMoney(unitPrice, currency, lang)}
+            </div>
+            {!opts?.compact && (
+              <div className="text-[10px] text-slate-400 tabular-nums">
+                {item.prepMinutes} {t.prepMins}
+              </div>
             )}
           </div>
 
-          {/* Today's Offer Product Cards Grid */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 mt-5">
-            {todaysOfferItems.map((item) => {
-              const unitPrice = getItemPriceInCurrency(item, currency, settings);
-              const isAdded = addedFeedbackId === item.id;
-              return (
-                <article
-                  key={`offer_${item.id}`}
-                  className={`bg-white rounded-2xl border-2 ${theme.surfaceBorderClass} overflow-hidden shadow-sm hover:shadow-md transition-all flex flex-col justify-between`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => setSelectedItem(item)}
-                    className="relative aspect-[4/3] w-full bg-white overflow-hidden block cursor-pointer"
-                  >
-                    {item.imageUrl && (
-                      <img
-                        src={resolveAssetUrl(item.imageUrl)}
-                        alt={getItemName(item, lang)}
-                        loading="lazy"
-                        decoding="async"
-                        className="w-full h-full object-cover"
-                      />
-                    )}
-                    {/* Signature Red Special Offer Corner Ribbon */}
-                    <span className="absolute top-2 start-2 px-2.5 py-1 rounded-lg bg-[#D91B23] text-white text-[10px] sm:text-xs font-extrabold shadow">
-                      {t.specialOfferLabel}
-                    </span>
-                  </button>
-
-                  <div className="px-2.5 pt-2 pb-1 text-center">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedItem(item)}
-                      className={`text-xs sm:text-sm font-bold ${theme.primaryTextClass} hover:opacity-80 line-clamp-1 cursor-pointer`}
-                    >
-                      {getItemName(item, lang)}
-                    </button>
-                  </div>
-
-                  {/* Theme Price + Quick Add Bar */}
-                  <button
-                    type="button"
-                    onClick={() => addToCart(item)}
-                    className={`mx-2 mb-2 min-h-[38px] px-3 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-between gap-2 transition-colors cursor-pointer ${
-                      isAdded
-                        ? 'bg-emerald-600 text-white'
-                        : `${theme.primaryBtnGradientClass} text-white hover:brightness-110`
-                    }`}
-                  >
-                    <span className={`tabular-nums ${theme.accentTextClass}`}>
-                      {formatMoney(unitPrice, currency, lang)}
-                    </span>
-                    <span className="flex items-center gap-1 text-[11px]">
-                      {isAdded ? <CheckCircle2 className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
-                    </span>
-                  </button>
-                </article>
-              );
-            })}
-          </div>
-        </div>
-      </section>
-
-      {/* 3. Ornate Arched "Our Menu" Header */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 mt-6 relative z-10">
-        <div className={`max-w-xl mx-auto rounded-2xl border-2 ${theme.menuHeaderBorderClass} ${theme.menuHeaderGradientClass} px-6 py-3 text-center shadow-lg`}>
-          <div className="text-xl sm:text-2xl font-extrabold text-white tracking-wide">
-            {t.ourMenuTitle}
-          </div>
-          <div className={`text-xs sm:text-sm ${theme.menuHeaderSubTextClass} mt-0.5`}>{t.chooseFavoriteDrink}</div>
-        </div>
-      </div>
-
-      {/* 4. Visual Photo Category Cards Grid */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 mt-6">
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3 sm:gap-4">
-          {/* "All Drinks" Photo Card */}
-          <button
-            type="button"
-            onClick={() => selectCategoryAndScroll('all')}
-            className={`group rounded-2xl overflow-hidden bg-white border-2 transition-all text-center shadow-xs hover:shadow-md cursor-pointer ${
-              selectedCategory === 'all'
-                ? theme.catActiveCardClass
-                : theme.catIdleCardClass
-            }`}
-          >
-            <div className="aspect-[4/3] w-full overflow-hidden bg-sky-100">
-              <img
-                src={resolveAssetUrl(YACHT_HERO_IMAGE_PATH)}
-                alt={t.allDrinksCard}
-                decoding="async"
-                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-              />
-            </div>
+          {!item.available ? (
+            <span className="min-h-[36px] px-2.5 rounded-xl bg-slate-100 text-slate-400 text-[11px] font-semibold flex items-center">
+              —
+            </span>
+          ) : qty > 0 ? (
             <div
-              className={`py-2 px-2 text-xs sm:text-sm font-bold truncate ${
-                selectedCategory === 'all'
-                  ? theme.catActiveBarClass
-                  : theme.catIdleBarClass
-              }`}
+              className="inline-flex items-center rounded-xl border p-0.5 gap-0.5 shrink-0"
+              style={{ borderColor: theme.secondaryHex, backgroundColor: '#F0F9FF' }}
             >
-              {t.allDrinksCard}
-            </div>
-          </button>
-
-          {categories.map((cat) => {
-            const active = selectedCategory === cat.id;
-            const catThumb =
-              cat.imageUrl?.trim() ||
-              CATEGORY_THUMBNAILS[cat.id] ||
-              items.find((i) => i.categoryId === cat.id && i.imageUrl)?.imageUrl ||
-              '/freshly-images/ic_classic.webp';
-            return (
               <button
-                key={cat.id}
                 type="button"
-                onClick={() => selectCategoryAndScroll(cat.id)}
-                className={`group rounded-2xl overflow-hidden bg-white border-2 transition-all text-center shadow-xs hover:shadow-md cursor-pointer ${
-                  active
-                    ? theme.catActiveCardClass
-                    : theme.catIdleCardClass
-                }`}
+                aria-label="Decrease quantity"
+                onClick={() => updateCartQty(item.id, -1)}
+                className="min-w-[30px] min-h-[30px] rounded-lg bg-white text-slate-800 flex items-center justify-center shadow-2xs hover:bg-slate-50 cursor-pointer"
               >
-                <div className={`aspect-[4/3] w-full overflow-hidden ${theme.surfaceSoftBgClass}`}>
-                  <img
-                    src={resolveAssetUrl(catThumb)}
-                    alt={getCategoryName(cat, lang)}
-                    loading="lazy"
-                    decoding="async"
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                  />
-                </div>
-                <div
-                  className={`py-2 px-2 text-xs sm:text-sm font-bold truncate ${
-                    active
-                      ? theme.catActiveBarClass
-                      : theme.catIdleBarClass
-                  }`}
-                >
-                  {getCategoryName(cat, lang)}
-                </div>
+                <Minus className="w-3.5 h-3.5" />
               </button>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* 5. Search & Full Interactive Menu Catalog */}
-      <section id="coastal-menu" className="max-w-7xl mx-auto px-4 sm:px-6 mt-8">
-        <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white border ${theme.surfaceBorderClass} rounded-2xl p-4 shadow-2xs`}>
-          <div className="flex items-center gap-2.5">
-            <Waves className="w-5 h-5 shrink-0" style={{ color: theme.secondaryHex }} />
-            <h2 className={`text-base sm:text-lg font-extrabold ${theme.primaryTextClass}`}>
-              {(() => {
-                if (selectedCategory === 'all') return t.allCategories;
-                const matched = categories.find((c) => c.id === selectedCategory);
-                return matched ? getCategoryName(matched, lang) : t.allCategories;
-              })()}
-            </h2>
-            <span className="text-xs text-slate-500 tabular-nums">({filteredItems.length})</span>
-          </div>
-
-          <div className="relative w-full sm:w-80">
-            <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3.5" />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={t.searchPlaceholder}
-              className={`w-full min-h-[42px] ps-10 pe-4 rounded-xl border ${theme.surfaceBorderClass} ${theme.surfaceSoftBgClass} text-sm ${theme.primaryTextClass} placeholder:text-slate-400 focus:outline-none`}
-            />
-          </div>
-        </div>
-
-        {/* Coordinated Side-by-Side Menu Product Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 mt-6">
-          {(searchQuery.trim() ? filteredItems : filteredItems.slice(0, visibleLimit)).map((item) => {
-            const unitPrice = getItemPriceInCurrency(item, currency, settings);
-            const revStats = reviewStatsByItem[item.id];
-            const isAdded = addedFeedbackId === item.id;
-            const cat = categories.find((c) => c.id === item.categoryId);
-
-            return (
-              <article
-                key={item.id}
-                className={`bg-white border-2 ${theme.surfaceBorderClass} rounded-2xl overflow-hidden flex flex-col justify-between hover:shadow-md transition-all`}
+              <span className="min-w-[20px] text-center text-xs font-extrabold tabular-nums text-slate-900">
+                {qty}
+              </span>
+              <button
+                type="button"
+                aria-label="Increase quantity"
+                onClick={() => updateCartQty(item.id, 1)}
+                className="min-w-[30px] min-h-[30px] rounded-lg text-white flex items-center justify-center hover:brightness-110 cursor-pointer"
+                style={{ backgroundColor: theme.primaryHex }}
               >
-                <div>
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => addToCart(item)}
+              className={`min-h-[36px] px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                isAdded
+                  ? 'bg-emerald-600 text-white'
+                  : 'text-white hover:brightness-110 shadow-xs'
+              }`}
+              style={!isAdded ? { backgroundColor: theme.primaryHex } : undefined}
+            >
+              {isAdded ? (
+                <CheckCircle2 className="w-3.5 h-3.5" />
+              ) : (
+                <>
+                  <Plus className="w-3.5 h-3.5" style={{ color: theme.accentLightHex }} />
+                  <span>{lang === 'ar' ? 'أضف' : 'Add'}</span>
+                </>
+              )}
+            </button>
+          )}
+        </div>
+      </article>
+    );
+  };
+
+  // Shared floating cart summary bar (shown across menu & offers when items in cart)
+  const renderFloatingCartBar = () => {
+    if (cartItemCount === 0) return null;
+    return (
+      <div className="fixed bottom-[74px] sm:bottom-20 inset-x-3 sm:inset-x-auto sm:end-6 z-30 flex justify-center sm:justify-end pointer-events-none">
+        <button
+          type="button"
+          onClick={() => setCartOpen(true)}
+          className={`pointer-events-auto w-full max-w-md sm:w-auto min-h-[50px] px-4 sm:px-5 rounded-2xl ${theme.primaryBtnGradientClass} border ${theme.menuHeaderBorderClass} text-white shadow-[0_10px_28px_rgba(4,46,63,0.34)] flex items-center justify-between gap-4 hover:brightness-110 transition-all cursor-pointer`}
+        >
+          <div className="flex items-center gap-2.5">
+            <span
+              className="min-w-[26px] h-[26px] px-1.5 rounded-lg text-xs font-extrabold tabular-nums flex items-center justify-center text-slate-950"
+              style={{ backgroundColor: theme.accentLightHex }}
+            >
+              {cartItemCount}
+            </span>
+            <span className="text-sm font-bold whitespace-nowrap">{t.cartTitle}</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className={`text-sm font-extrabold tabular-nums ${theme.accentTextClass}`}>
+              {formatMoney(cartCalculations.total, currency, lang)}
+            </span>
+            <ShoppingBag className={`w-4 h-4 ${theme.accentTextClass}`} />
+          </div>
+        </button>
+      </div>
+    );
+  };
+
+  // Labels for sub-views
+  const seeAllLabel =
+    lang === 'ar' ? 'عرض الكل' : lang === 'fr' ? 'Tout voir' : lang === 'de' ? 'Alle' : lang === 'ru' ? 'Все' : 'See all';
+  const dailyPicksTitle =
+    lang === 'ar'
+      ? 'الأكثر طلباً اليوم'
+      : lang === 'fr'
+        ? 'Sélection du jour'
+        : lang === 'de'
+          ? 'Tages-Favoriten'
+          : lang === 'ru'
+            ? 'Выбор дня'
+            : 'Daily Picks';
+  const accountTitle =
+    lang === 'ar'
+      ? 'حسابي وتفضيلاتي'
+      : lang === 'fr'
+        ? 'Mon compte'
+        : lang === 'de'
+          ? 'Mein Konto'
+          : lang === 'ru'
+            ? 'Мой аккаунт'
+            : 'Account & Preferences';
+  const prefsTitle =
+    lang === 'ar'
+      ? 'اللغة والعملة'
+      : lang === 'fr'
+        ? 'Langue et devise'
+        : lang === 'de'
+          ? 'Sprache & Währung'
+          : lang === 'ru'
+            ? 'Язык и валюта'
+            : 'Language & Currency';
+
+  return (
+    <div className={`pb-32 ${theme.menuPageBgClass} min-h-[calc(100vh-4rem)]`}>
+      {/* =====================================================================
+          VIEW 1: HOME / MENU (CITY GO-style Super-App Layout)
+         ===================================================================== */}
+      {subView === 'menu' && (
+        <div className="max-w-7xl mx-auto px-3.5 sm:px-6 pt-3.5 sm:pt-5 space-y-5">
+          {/* Expandable / Always-Accessible Search Bar */}
+          {(searchOpen || searchQuery.trim()) ? (
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3.5" />
+                <input
+                  ref={searchInputRef}
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={t.searchPlaceholder}
+                  className="w-full min-h-[44px] ps-10 pe-9 rounded-2xl border border-sky-200 bg-white text-sm text-[#05384C] placeholder:text-slate-400 shadow-2xs focus:outline-none focus:border-[#0284C7]"
+                />
+                {searchQuery && (
                   <button
                     type="button"
-                    onClick={() => setSelectedItem(item)}
-                    className={`w-full aspect-[4/3] ${theme.surfaceSoftBgClass} relative overflow-hidden block text-start cursor-pointer`}
+                    aria-label={t.close}
+                    onClick={() => setSearchQuery('')}
+                    className="absolute top-1/2 -translate-y-1/2 end-2.5 p-1 rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
                   >
-                    {item.imageUrl ? (
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+              {onToggleSearch && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    onToggleSearch();
+                  }}
+                  className="min-h-[44px] px-3.5 rounded-2xl bg-white border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer shrink-0"
+                >
+                  {t.close}
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="flex items-center justify-between gap-2.5">
+              <button
+                type="button"
+                onClick={() => onToggleSearch?.()}
+                className="flex-1 min-h-[42px] px-3.5 rounded-2xl bg-white border border-slate-200/90 text-slate-500 text-xs sm:text-sm flex items-center gap-2.5 shadow-2xs hover:border-sky-300 transition-colors cursor-pointer text-start"
+              >
+                <Search className="w-4 h-4 text-slate-400 shrink-0" />
+                <span className="truncate">{t.searchPlaceholder}</span>
+              </button>
+
+              {/* Quick Currency Switch Pill */}
+              <div className="inline-flex items-center rounded-2xl bg-white border border-slate-200/90 p-1 shadow-2xs shrink-0">
+                {(['EGP', 'EUR', 'USD'] as Currency[]).map((code) => {
+                  const active = currency === code;
+                  return (
+                    <button
+                      key={code}
+                      type="button"
+                      onClick={() => onCurrencyChange(code)}
+                      className={`min-h-[32px] px-2.5 rounded-xl text-[11px] font-extrabold transition-all cursor-pointer ${
+                        active ? 'text-white shadow-xs' : 'text-slate-500 hover:text-slate-800'
+                      }`}
+                      style={active ? { backgroundColor: theme.primaryHex } : undefined}
+                    >
+                      {code}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Hero Offers / Banners Carousel */}
+          <section aria-label="Featured Offers" className="relative">
+            <div
+              ref={heroTrackRef}
+              onScroll={(e) => {
+                const el = e.currentTarget;
+                if (el.clientWidth <= 0) return;
+                const rawIdx = Math.round(Math.abs(el.scrollLeft) / el.clientWidth);
+                if (rawIdx !== heroSlideIdx && rawIdx >= 0 && rawIdx < heroSlides.length) {
+                  setHeroSlideIdx(rawIdx);
+                }
+              }}
+              className="flex overflow-x-auto snap-x snap-mandatory no-scrollbar rounded-3xl shadow-sm"
+            >
+              {heroSlides.map((slide) => {
+                if (slide.kind === 'promo') {
+                  const cover = promoAd.images[0] ? resolveAssetUrl(promoAd.images[0]) : resolveAssetUrl(YACHT_HERO_IMAGE_PATH);
+                  return (
+                    <div
+                      key={slide.id}
+                      className={`relative w-full shrink-0 snap-center overflow-hidden min-h-[178px] sm:min-h-[214px] ${theme.headerBgClass} flex items-end`}
+                    >
                       <img
-                        src={resolveAssetUrl(item.imageUrl)}
-                        alt={getItemName(item, lang)}
+                        src={cover}
+                        alt={promoAd.title || settings.cafeName}
+                        decoding="async"
+                        referrerPolicy="no-referrer"
+                        className="absolute inset-0 w-full h-full object-cover object-center"
+                      />
+                      <div
+                        className="absolute inset-0"
+                        style={{
+                          background: 'linear-gradient(90deg, rgba(4,46,63,0.92) 0%, rgba(4,46,63,0.68) 55%, rgba(4,46,63,0.28) 100%)',
+                        }}
+                      />
+                      <div className="relative z-10 w-full p-4 sm:p-6 flex flex-col justify-between gap-3 text-white">
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-extrabold text-slate-950"
+                            style={{ backgroundColor: theme.accentLightHex }}
+                          >
+                            <Sparkles className="w-3.5 h-3.5" />
+                            <span>{lang === 'ar' ? 'عرض فريشلي المميز' : 'FRESHLY Spotlight'}</span>
+                          </span>
+                          {promoAd.autoDate && (
+                            <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-semibold text-white/85">
+                              <Calendar className="w-3.5 h-3.5" />
+                              <span>{formattedOfferDate}</span>
+                            </span>
+                          )}
+                        </div>
+                        <div className="max-w-lg space-y-1">
+                          <h2 className="text-lg sm:text-2xl font-extrabold leading-tight line-clamp-1">
+                            {promoAd.title || settings.todaysOffersTitle?.trim() || t.todaysOffersTitle}
+                          </h2>
+                          {promoAd.desc && (
+                            <p className="text-xs sm:text-sm text-white/85 line-clamp-2 leading-snug">
+                              {promoAd.desc}
+                            </p>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPromoSoundMuted(false);
+                              setPromoModalOpen(true);
+                            }}
+                            className="min-h-[38px] px-4 rounded-xl text-xs font-extrabold text-slate-950 inline-flex items-center gap-1.5 shadow hover:brightness-105 transition-all cursor-pointer"
+                            style={{ backgroundColor: theme.accentLightHex }}
+                          >
+                            {promoSoundActive ? <Volume2 className="w-3.5 h-3.5" /> : <Sparkles className="w-3.5 h-3.5" />}
+                            <span>{lang === 'ar' ? 'مشاهدة العرض' : 'View Spotlight'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onChangeSubView('offers')}
+                            className="min-h-[38px] px-4 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 text-white text-xs font-bold cursor-pointer transition-colors"
+                          >
+                            {seeAllLabel}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                }
+
+                if (slide.kind === 'deal' && activeDeal) {
+                  return (
+                    <div
+                      key={slide.id}
+                      className={`relative w-full shrink-0 snap-center overflow-hidden min-h-[178px] sm:min-h-[214px] ${theme.offerBannerGradientClass} flex items-center`}
+                    >
+                      <div className="w-full p-5 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div className="space-y-1.5 max-w-lg">
+                          <div className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg ${theme.headerBgClass} ${theme.accentTextClass} text-[11px] font-extrabold`}>
+                            <Tag className="w-3.5 h-3.5" />
+                            <span>{lang === 'ar' ? `خصم ${activeDeal.discountPercent}%` : `${activeDeal.discountPercent}% OFF`}</span>
+                          </div>
+                          <h2 className={`text-xl sm:text-2xl font-extrabold leading-tight ${theme.offerBannerTextClass}`}>
+                            {getDealTitle(activeDeal, lang)}
+                          </h2>
+                          <p className={`text-xs sm:text-sm font-medium opacity-85 ${theme.offerBannerTextClass}`}>
+                            {lang === 'ar' ? 'استخدم الكود:' : 'Use code:'}{' '}
+                            <span className="font-mono-tabular font-extrabold">{activeDeal.promoCode}</span>
+                            {' · '}
+                            {formattedOfferDate}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => applyDealAndOpenCart(activeDeal)}
+                          className={`min-h-[42px] px-5 rounded-xl ${theme.headerBgClass} ${theme.accentTextClass} text-xs sm:text-sm font-extrabold shadow-md hover:brightness-110 transition-all cursor-pointer shrink-0`}
+                        >
+                          {lang === 'ar' ? 'تطبيق الكود في السلة' : 'Apply Code'}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                }
+
+                return (
+                  <div
+                    key={slide.id}
+                    className={`relative w-full shrink-0 snap-center overflow-hidden min-h-[178px] sm:min-h-[214px] ${theme.headerBgClass} flex items-center`}
+                  >
+                    <img
+                      src={resolveAssetUrl(YACHT_HERO_IMAGE_PATH)}
+                      alt={settings.cafeName}
+                      decoding="async"
+                      className="absolute inset-0 w-full h-full object-cover object-center"
+                    />
+                    <div
+                      className="absolute inset-0"
+                      style={{ background: theme.heroOverlay }}
+                    />
+                    <div className="relative z-10 w-full p-5 sm:p-7 flex items-center justify-between gap-4 text-white">
+                      <div className="space-y-2 max-w-lg">
+                        <div className="flex items-center gap-2.5">
+                          <CoastalLogo
+                            palette={settings.logoPalette}
+                            logoUrl={settings.logoUrl}
+                            variant="goldCrest"
+                            size={44}
+                            className="shrink-0"
+                          />
+                          <div>
+                            <div
+                              className="font-pacifico text-2xl sm:text-3xl leading-none"
+                              style={{
+                                background: `linear-gradient(180deg, #FFF7D1 0%, ${theme.accentLightHex} 60%, ${theme.accentHex} 100%)`,
+                                WebkitBackgroundClip: 'text',
+                                WebkitTextFillColor: 'transparent',
+                              }}
+                            >
+                              FRESHLY
+                            </div>
+                            <div className={`text-[10px] font-bold tracking-[0.16em] uppercase ${theme.accentTextClass}`}>
+                              Premier Beveridge Co
+                            </div>
+                          </div>
+                        </div>
+                        <p className="text-xs sm:text-sm text-white/90 font-semibold">
+                          {settings.tagline || 'Good Drinks... Good Mood'}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => selectCategoryAndScroll('all')}
+                          className="min-h-[38px] px-4 rounded-xl text-xs font-extrabold text-slate-950 hover:brightness-105 cursor-pointer"
+                          style={{ backgroundColor: theme.accentLightHex }}
+                        >
+                          {t.heroCta}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {heroSlides.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  aria-label="Previous slide"
+                  onClick={() => goToHeroSlide(safeHeroIdx - 1)}
+                  className="hidden sm:flex absolute start-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/85 hover:bg-white text-slate-900 items-center justify-center shadow cursor-pointer"
+                >
+                  {isRtl ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+                </button>
+                <button
+                  type="button"
+                  aria-label="Next slide"
+                  onClick={() => goToHeroSlide(safeHeroIdx + 1)}
+                  className="hidden sm:flex absolute end-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/85 hover:bg-white text-slate-900 items-center justify-center shadow cursor-pointer"
+                >
+                  {isRtl ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+                </button>
+                <div className="flex items-center justify-center gap-1.5 mt-2.5">
+                  {heroSlides.map((s, idx) => {
+                    const active = idx === safeHeroIdx;
+                    return (
+                      <button
+                        key={`dot_${s.id}`}
+                        type="button"
+                        aria-label={`Slide ${idx + 1}`}
+                        onClick={() => goToHeroSlide(idx)}
+                        className="h-1.5 rounded-full transition-all cursor-pointer"
+                        style={{
+                          width: active ? 22 : 6,
+                          backgroundColor: active ? theme.primaryHex : '#CBD5E1',
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+              </>
+            )}
+          </section>
+
+          {/* Horizontal Scrollable Category Chips / Pills */}
+          <section aria-label="Menu Categories">
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedCategory('all');
+                  setVisibleLimit(12);
+                }}
+                className={`min-h-[42px] px-3.5 rounded-full border text-xs sm:text-sm font-bold flex items-center gap-2 whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+                  selectedCategory === 'all'
+                    ? 'text-white border-transparent shadow-sm'
+                    : 'bg-white border-slate-200 text-slate-700 hover:border-sky-300'
+                }`}
+                style={selectedCategory === 'all' ? { backgroundColor: theme.primaryHex } : undefined}
+              >
+                <span className="w-6 h-6 rounded-full overflow-hidden shrink-0 bg-sky-100">
+                  <img
+                    src={resolveAssetUrl(YACHT_HERO_IMAGE_PATH)}
+                    alt=""
+                    className="w-full h-full object-cover"
+                  />
+                </span>
+                <span>{t.allDrinksCard}</span>
+              </button>
+
+              {categories.map((cat) => {
+                const active = selectedCategory === cat.id;
+                const catThumb =
+                  cat.imageUrl?.trim() ||
+                  CATEGORY_THUMBNAILS[cat.id] ||
+                  items.find((i) => i.categoryId === cat.id && i.imageUrl)?.imageUrl ||
+                  '/freshly-images/ic_classic.webp';
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedCategory(cat.id);
+                      setVisibleLimit(200);
+                    }}
+                    className={`min-h-[42px] px-3.5 rounded-full border text-xs sm:text-sm font-bold flex items-center gap-2 whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+                      active
+                        ? 'text-white border-transparent shadow-sm'
+                        : 'bg-white border-slate-200 text-slate-700 hover:border-sky-300'
+                    }`}
+                    style={active ? { backgroundColor: theme.primaryHex } : undefined}
+                  >
+                    <span className="w-6 h-6 rounded-full overflow-hidden shrink-0 bg-slate-100">
+                      <img
+                        src={resolveAssetUrl(catThumb)}
+                        alt=""
                         loading="lazy"
                         decoding="async"
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-cover"
                       />
-                    ) : (
-                      <div className={`w-full h-full flex flex-col items-center justify-center ${theme.primaryTextClass} opacity-60 gap-2 p-4`}>
-                        <Waves className="w-8 h-8" />
-                        <span className="text-xs font-medium">{getItemName(item, lang)}</span>
-                      </div>
-                    )}
-                    {!item.available && (
-                      <div className="absolute inset-0 bg-slate-900/60 flex items-center justify-center">
-                        <span className="text-white text-xs font-semibold tracking-wide">
-                          {t.unavailableLabel}
-                        </span>
-                      </div>
-                    )}
+                    </span>
+                    <span>{getCategoryName(cat, lang)}</span>
                   </button>
+                );
+              })}
+            </div>
+          </section>
 
-                  <div className="p-2.5 sm:p-3.5">
-                    <div className="flex items-center justify-between gap-1.5 text-[10px] sm:text-xs text-slate-500">
-                      <span className="truncate">
-                        {cat ? getCategoryName(cat, lang) : ''}
-                        {item.featured ? ` · ${t.featuredLabel}` : ''}
-                      </span>
-                      <span className={`flex items-center gap-0.5 shrink-0 tabular-nums ${theme.primaryTextClass} font-semibold`}>
-                        <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
-                        <span>{revStats ? `${revStats.avg}` : '5.0'}</span>
-                      </span>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => setSelectedItem(item)}
-                      className="mt-1 text-start w-full cursor-pointer"
-                    >
-                      <h3 className={`text-xs sm:text-sm font-bold ${theme.primaryTextClass} hover:opacity-80 transition-colors line-clamp-1`}>
-                        {getItemName(item, lang)}
-                      </h3>
-                    </button>
-
-                    <p className="mt-0.5 text-[11px] sm:text-xs text-slate-600 line-clamp-2 leading-snug">
-                      {getItemDesc(item, lang)}
-                    </p>
-
-                    <div className="mt-1.5 text-[10px] sm:text-[11px] text-slate-400 tabular-nums">
-                      {item.prepMinutes} {t.prepMins} · {item.calories} {t.caloriesLabel}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Theme Price + Add Footer */}
-                <div className={`px-2.5 sm:px-3.5 pb-3 pt-2 flex items-center justify-between gap-2 border-t ${theme.surfaceBorderClass} ${theme.surfaceSoftBgClass}`}>
-                  <div className="min-w-0">
-                    <div className={`text-xs sm:text-sm font-extrabold ${theme.primaryTextClass} tabular-nums truncate`}>
-                      {formatMoney(unitPrice, currency, lang)}
-                    </div>
-                    <div className="text-[10px] text-slate-400 tabular-nums">
-                      {currency !== 'USD' ? `$${item.priceUsd.toFixed(2)}` : `${item.priceEgp} EGP`}
-                    </div>
-                  </div>
-
-                  <button
-                    disabled={!item.available}
-                    onClick={() => addToCart(item)}
-                    className={`min-h-[36px] sm:min-h-[40px] px-2.5 sm:px-3.5 rounded-xl text-[11px] sm:text-xs font-bold flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      !item.available
-                        ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                        : isAdded
-                          ? 'bg-emerald-600 text-white'
-                          : `${theme.primaryBtnGradientClass} text-white hover:brightness-110`
-                    }`}
-                  >
-                    {isAdded ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Plus className={`w-3.5 h-3.5 ${theme.accentTextClass}`} />}
-                    <span className="hidden sm:inline">{isAdded ? t.addedToast : t.addToCart}</span>
-                  </button>
-                </div>
-              </article>
-            );
-          })}
-        </div>
-
-        {!searchQuery.trim() && filteredItems.length > visibleLimit && (
-          <div className="mt-8 flex justify-center">
-            <button
-              type="button"
-              onClick={() => setVisibleLimit((prev) => prev + 18)}
-              className={`min-h-[44px] px-7 rounded-xl ${theme.primaryBtnGradientClass} border ${theme.menuHeaderBorderClass} text-white text-sm font-bold hover:brightness-110 transition-all cursor-pointer shadow`}
-            >
-              {lang === 'ar'
-                ? `عرض المزيد من الأصناف (${filteredItems.length - visibleLimit})`
-                : `Show More Items (${filteredItems.length - visibleLimit})`}
-            </button>
-          </div>
-        )}
-      </section>
-
-      {/* 6. Storefront Contact Details & Exchange / Refund Policy (5-Language Localized) */}
-      <footer className="max-w-7xl mx-auto px-4 sm:px-6 mt-10">
-        <div className={`bg-white border ${theme.surfaceBorderClass} rounded-2xl p-5 sm:p-7 space-y-6 shadow-xs`}>
-          {/* Contact Information Row */}
-          {settings.showContactDetails !== false && (
-            <div className={`flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b ${theme.surfaceBorderClass}`}>
-              <div>
-                <h2 className={`text-base sm:text-lg font-extrabold ${theme.primaryTextClass}`}>
-                  {t.contactSectionTitle}
+          {/* Compact Daily Picks Horizontal Rail (when browsing All without search) */}
+          {selectedCategory === 'all' && !searchQuery.trim() && todaysOfferItems.length > 0 && (
+            <section className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className={`text-base sm:text-lg font-extrabold flex items-center gap-1.5 ${theme.primaryTextClass}`}>
+                  <Sparkles className="w-4 h-4 shrink-0" style={{ color: theme.accentHex }} />
+                  <span>{dailyPicksTitle}</span>
                 </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  {settings.cafeName}
+                <button
+                  type="button"
+                  onClick={() => onChangeSubView('offers')}
+                  className="text-xs font-bold hover:underline cursor-pointer"
+                  style={{ color: theme.secondaryHex }}
+                >
+                  {seeAllLabel}
+                </button>
+              </div>
+              <div className="flex gap-3 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-1 -mx-3.5 px-3.5 sm:mx-0 sm:px-0">
+                {todaysOfferItems.slice(0, 6).map((item) =>
+                  renderProductCard(item, { compact: true, badge: t.specialOfferLabel })
+                )}
+              </div>
+            </section>
+          )}
+
+          {/* Full Interactive Menu Product Grid */}
+          <section id="coastal-menu" className="space-y-3.5 scroll-mt-20">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <h2 className={`text-base sm:text-lg font-extrabold truncate ${theme.primaryTextClass}`}>
+                  {(() => {
+                    if (selectedCategory === 'all') return t.ourMenuTitle;
+                    const matched = categories.find((c) => c.id === selectedCategory);
+                    return matched ? getCategoryName(matched, lang) : t.ourMenuTitle;
+                  })()}
+                </h2>
+                <span className="text-xs font-semibold text-slate-500 tabular-nums shrink-0">
+                  ({filteredItems.length})
+                </span>
+              </div>
+              {selectedCategory !== 'all' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedCategory('all');
+                    setVisibleLimit(12);
+                  }}
+                  className="text-xs font-bold cursor-pointer hover:underline shrink-0"
+                  style={{ color: theme.secondaryHex }}
+                >
+                  {t.allDrinksCard}
+                </button>
+              )}
+            </div>
+
+            {filteredItems.length === 0 ? (
+              <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-2">
+                <Search className="w-8 h-8 text-slate-300 mx-auto" />
+                <div className="text-sm font-bold text-slate-700">
+                  {lang === 'ar' ? 'لا توجد أصناف مطابقة للبحث' : 'No matching drinks found'}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setSelectedCategory('all');
+                  }}
+                  className="text-xs font-bold hover:underline cursor-pointer"
+                  style={{ color: theme.secondaryHex }}
+                >
+                  {lang === 'ar' ? 'عرض جميع الأصناف' : 'Show all drinks'}
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
+                {(searchQuery.trim() ? filteredItems : filteredItems.slice(0, visibleLimit)).map((item) =>
+                  renderProductCard(item)
+                )}
+              </div>
+            )}
+
+            {!searchQuery.trim() && filteredItems.length > visibleLimit && (
+              <div className="pt-4 flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => setVisibleLimit((prev) => prev + 18)}
+                  className="min-h-[44px] px-7 rounded-2xl bg-white border border-slate-200 text-sm font-bold hover:border-sky-300 hover:bg-sky-50/50 transition-all cursor-pointer shadow-2xs"
+                  style={{ color: theme.primaryHex }}
+                >
+                  {lang === 'ar'
+                    ? `عرض المزيد (${filteredItems.length - visibleLimit})`
+                    : `Show more (${filteredItems.length - visibleLimit})`}
+                </button>
+              </div>
+            )}
+          </section>
+
+          {renderFloatingCartBar()}
+        </div>
+      )}
+
+      {/* =====================================================================
+          VIEW 2: OFFERS (Dedicated Deals, Promo Ad & Featured Items)
+         ===================================================================== */}
+      {subView === 'offers' && (
+        <div className="max-w-7xl mx-auto px-3.5 sm:px-6 pt-5 space-y-5">
+          <div className={`rounded-3xl p-5 sm:p-6 border border-sky-200/80 shadow-sm ${theme.offerBannerGradientClass}`}>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1.5">
+                <div className="inline-flex items-center gap-1.5 text-xs font-bold opacity-90">
+                  <Calendar className="w-3.5 h-3.5" />
+                  <span>{formattedOfferDate}</span>
+                </div>
+                <h1 className={`text-xl sm:text-2xl font-extrabold ${theme.offerBannerTextClass}`}>
+                  {settings.todaysOffersTitle?.trim() || t.todaysOffersTitle}
+                </h1>
+                <p className={`text-xs sm:text-sm opacity-90 ${theme.offerBannerTextClass}`}>
+                  {settings.todaysOffersSubtitle?.trim() || t.todaysOffersSub}
                 </p>
               </div>
+              {activeDeal && (
+                <button
+                  type="button"
+                  onClick={() => applyDealAndOpenCart(activeDeal)}
+                  className={`min-h-[44px] px-5 rounded-2xl ${theme.headerBgClass} ${theme.accentTextClass} text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow hover:brightness-110 cursor-pointer shrink-0`}
+                >
+                  <Tag className="w-4 h-4" />
+                  <span className="font-mono-tabular">
+                    {activeDeal.promoCode} (-{activeDeal.discountPercent}%)
+                  </span>
+                </button>
+              )}
+            </div>
+          </div>
 
-              <div className="flex flex-wrap items-center gap-3">
+          {promoAd.enabled && hasPromoAdContent && (
+            <div className="bg-white border border-slate-200 rounded-3xl overflow-hidden shadow-xs flex flex-col sm:flex-row">
+              {promoAd.images[0] && (
+                <div className="sm:w-64 aspect-[16/10] sm:aspect-auto shrink-0 bg-slate-100">
+                  <img
+                    src={resolveAssetUrl(promoAd.images[0])}
+                    alt={promoAd.title || settings.cafeName}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              )}
+              <div className="p-5 flex flex-col justify-between gap-3 flex-1">
+                <div className="space-y-1">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide" style={{ color: theme.accentHex }}>
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>{lang === 'ar' ? 'الإعلان الترويجي' : 'Promo Spotlight'}</span>
+                  </span>
+                  <h2 className={`text-lg font-extrabold ${theme.primaryTextClass}`}>
+                    {promoAd.title || settings.cafeName}
+                  </h2>
+                  {promoAd.desc && (
+                    <p className="text-xs sm:text-sm text-slate-600 line-clamp-3 leading-relaxed">
+                      {promoAd.desc}
+                    </p>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPromoSoundMuted(false);
+                      setPromoModalOpen(true);
+                    }}
+                    className="min-h-[40px] px-4 rounded-xl text-white text-xs font-bold inline-flex items-center gap-1.5 hover:brightness-110 cursor-pointer"
+                    style={{ backgroundColor: theme.primaryHex }}
+                  >
+                    {promoSoundActive ? <Volume2 className="w-4 h-4" /> : <Sparkles className="w-4 h-4" />}
+                    <span>{lang === 'ar' ? 'فتح الإعلان بالكامل' : 'Open Full Spotlight'}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
+            {todaysOfferItems.map((item) => renderProductCard(item, { badge: t.specialOfferLabel }))}
+          </div>
+
+          {renderFloatingCartBar()}
+        </div>
+      )}
+
+      {/* =====================================================================
+          VIEW 3: ORDERS / TRACKER
+         ===================================================================== */}
+      {subView === 'tracker' && (
+        <div className="max-w-3xl mx-auto px-3.5 sm:px-6 pt-5 space-y-5">
+          <div className="bg-white border border-slate-200 rounded-3xl p-5 sm:p-7 shadow-xs">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-100">
+              <div>
+                <h2 className={`text-xl font-extrabold ${theme.primaryTextClass}`}>{t.trackOrderTitle}</h2>
+                <p className="text-xs sm:text-sm text-slate-500 mt-0.5">{t.noLoginBadge}</p>
+              </div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (lookupInput.trim()) onLookupOrder(lookupInput.trim());
+                }}
+                className="flex items-center gap-2"
+              >
+                <input
+                  type="text"
+                  value={lookupInput}
+                  onChange={(e) => setLookupInput(e.target.value)}
+                  placeholder={t.trackPlaceholder}
+                  className="min-h-[42px] px-3.5 rounded-xl border border-slate-200 bg-slate-50 text-sm text-[#05384C] focus:outline-none focus:border-[#0284C7] w-44 sm:w-52"
+                />
+                <button
+                  type="submit"
+                  className="min-h-[42px] px-4 rounded-xl text-white text-sm font-bold hover:brightness-110 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  style={{ backgroundColor: theme.primaryHex }}
+                >
+                  {t.trackBtn}
+                </button>
+              </form>
+            </div>
+
+            {!activeOrder ? (
+              <div className="py-12 text-center space-y-3">
+                <Anchor className="w-10 h-10 text-sky-400 mx-auto" />
+                <p className="text-sm text-slate-600">{t.noActiveOrder}</p>
+                <button
+                  type="button"
+                  onClick={() => onChangeSubView('menu')}
+                  className="min-h-[44px] px-6 rounded-2xl text-slate-950 text-sm font-extrabold hover:brightness-105 transition-all cursor-pointer shadow-xs"
+                  style={{ backgroundColor: theme.accentLightHex }}
+                >
+                  {t.heroCta}
+                </button>
+              </div>
+            ) : (
+              (() => {
+                const steps: Array<{ key: CafeOrder['status']; label: string }> = [
+                  { key: 'pending', label: t.statusPending },
+                  { key: 'preparing', label: t.statusPreparing },
+                  { key: 'ready', label: t.statusReady },
+                  { key: 'served', label: t.statusServed },
+                ];
+                const currentIndex = steps.findIndex((s) => s.key === activeOrder.status);
+                return (
+                  <div className="pt-5 space-y-5">
+                    <div className={`flex flex-wrap items-center justify-between gap-4 ${theme.surfaceSoftBgClass} border ${theme.surfaceBorderClass} rounded-2xl p-4`}>
+                      <div>
+                        <div className="text-xs text-slate-500 font-mono-tabular">
+                          #{activeOrder.orderNumber} · {t.roomLabel} {activeOrder.tableNumber} · {activeOrder.customerAlias}
+                        </div>
+                        <div className={`text-lg font-extrabold mt-1 ${theme.primaryTextClass}`}>
+                          {activeOrder.status === 'cancelled'
+                            ? t.statusCancelled
+                            : activeOrder.status === 'on_hold'
+                              ? t.statusOnHold
+                              : steps[Math.max(0, currentIndex)]?.label}
+                        </div>
+                      </div>
+                      <div className="text-end">
+                        <div className={`text-lg font-extrabold tabular-nums ${theme.primaryTextClass}`}>
+                          {formatMoney(activeOrder.totalAmount, activeOrder.currency, lang)}
+                        </div>
+                        <div className="text-xs text-slate-500">
+                          {activeOrder.paymentMethod.toUpperCase()} ·{' '}
+                          {activeOrder.paymentStatus === 'pending_gateway'
+                            ? lang === 'ar'
+                              ? 'بانتظار السحب بالفيزا / البوابة'
+                              : 'Pending Visa / NFC'
+                            : activeOrder.paymentStatus}
+                        </div>
+                      </div>
+                    </div>
+
+                    {pendingCheckoutUrl && activeOrder.paymentStatus === 'pending_gateway' && (
+                      <div className="p-4 rounded-2xl bg-sky-50 border border-sky-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="text-xs text-[#05384C]">
+                          <div className="font-bold">
+                            {lang === 'ar'
+                              ? 'بوابة الدفع بالفيزا جاهزة لإتمام السداد'
+                              : 'Secure Visa Payment Gateway Ready'}
+                          </div>
+                          <div className="text-slate-600 mt-0.5">
+                            {lang === 'ar'
+                              ? 'اضغط الزر لإتمام الدفع بالفيزا بأمان، وسيصل إشعار التأكيد للكاشير.'
+                              : 'Tap to complete your Visa payment securely via the payment gateway.'}
+                          </div>
+                        </div>
+                        <a
+                          href={pendingCheckoutUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-h-[42px] px-4 rounded-xl bg-[#0F479C] text-white text-xs font-extrabold flex items-center justify-center gap-2 hover:brightness-110 shrink-0"
+                        >
+                          <CreditCard className="w-4 h-4" />
+                          <span>{lang === 'ar' ? 'ادفع بالفيزا الآن' : 'Pay by Visa Now'}</span>
+                        </a>
+                      </div>
+                    )}
+
+                    {activeOrder.status !== 'cancelled' && (
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                        {steps.map((step, idx) => {
+                          const done = currentIndex >= idx;
+                          return (
+                            <div
+                              key={step.key}
+                              className={`rounded-2xl p-3.5 border transition-colors ${
+                                done
+                                  ? 'bg-sky-50 border-[#0284C7] text-[#05384C]'
+                                  : 'bg-white border-slate-200 text-slate-400'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between">
+                                <span className="text-xs font-mono-tabular">0{idx + 1}</span>
+                                <CheckCircle2 className={`w-4 h-4 ${done ? 'text-[#0284C7]' : 'text-slate-300'}`} />
+                              </div>
+                              <div className="mt-2 text-xs sm:text-sm font-bold">{step.label}</div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <div className="border-t border-slate-100 pt-4 space-y-2">
+                      {activeOrder.items.map((it, i) => (
+                        <div key={`${it.itemId}_${i}`} className="flex items-center justify-between text-sm">
+                          <span className="text-slate-700">
+                            {it.qty} × {it.name}
+                          </span>
+                          <span className={`font-semibold tabular-nums ${theme.primaryTextClass}`}>
+                            {formatMoney(it.unitPrice * it.qty, activeOrder.currency, lang)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => onOpenReceipt(activeOrder)}
+                        className="min-h-[44px] px-5 rounded-xl text-white text-sm font-bold flex items-center gap-2 hover:brightness-110 transition-colors cursor-pointer"
+                        style={{ backgroundColor: theme.primaryHex }}
+                      >
+                        <Receipt className="w-4 h-4" />
+                        <span>{t.viewReceipt}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onChangeSubView('menu')}
+                        className="min-h-[44px] px-5 rounded-xl border border-slate-200 text-sm font-semibold hover:bg-slate-50 transition-colors cursor-pointer"
+                        style={{ color: theme.primaryHex }}
+                      >
+                        {t.navMenu}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* =====================================================================
+          VIEW 4: ACCOUNT HUB (Preferences, QR, Install, Contact, Policy, Support)
+          ZERO Admin links or controls anywhere in this view
+         ===================================================================== */}
+      {subView === 'support' && (
+        <div className="max-w-4xl mx-auto px-3.5 sm:px-6 pt-5 space-y-5">
+          {/* Guest Profile Header Card */}
+          <div className={`rounded-3xl p-5 sm:p-6 text-white shadow-sm ${theme.headerBgClass} flex items-center justify-between gap-4`}>
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="w-12 h-12 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+                <UserRound className="w-6 h-6" style={{ color: theme.accentLightHex }} />
+              </div>
+              <div className="min-w-0">
+                <h1 className="text-lg sm:text-xl font-extrabold truncate">{accountTitle}</h1>
+                <p className="text-xs text-white/80 truncate">
+                  {settings.cafeName}
+                  {tableNumber.trim() ? ` · ${t.roomLabel} ${tableNumber.trim()}` : ''}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setQrModalOpen(true)}
+              className="min-h-[40px] px-3.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+            >
+              <QrCode className="w-4 h-4" style={{ color: theme.accentLightHex }} />
+              <span className="hidden sm:inline">{t.singleQrLabel}</span>
+            </button>
+          </div>
+
+          {/* Language, Currency & Alerts Card */}
+          <div className="bg-white border border-slate-200 rounded-3xl p-5 space-y-4 shadow-xs">
+            <h2 className={`text-sm font-extrabold ${theme.primaryTextClass}`}>{prefsTitle}</h2>
+
+            <div className="space-y-3">
+              <div className="flex flex-wrap gap-1.5">
+                {heroLanguages.map((item) => {
+                  const active = lang === item.code;
+                  return (
+                    <button
+                      key={`acc_lang_${item.code}`}
+                      type="button"
+                      onClick={() => onLanguageChange(item.code)}
+                      className={`min-h-[38px] px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+                        active
+                          ? 'text-white border-transparent shadow-xs'
+                          : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-sky-50'
+                      }`}
+                      style={active ? { backgroundColor: theme.primaryHex } : undefined}
+                    >
+                      <span>{item.label}</span>
+                      <span aria-hidden="true">{item.flag}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                {(['EGP', 'EUR', 'USD'] as Currency[]).map((code) => {
+                  const active = currency === code;
+                  return (
+                    <button
+                      key={`acc_cur_${code}`}
+                      type="button"
+                      onClick={() => onCurrencyChange(code)}
+                      className={`min-h-[38px] px-4 rounded-xl border text-xs font-extrabold transition-all cursor-pointer ${
+                        active
+                          ? 'text-slate-950 border-transparent shadow-xs'
+                          : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-sky-50'
+                      }`}
+                      style={active ? { backgroundColor: theme.accentLightHex } : undefined}
+                    >
+                      {code}
+                    </button>
+                  );
+                })}
+
+                <button
+                  type="button"
+                  onClick={onEnableAlerts}
+                  className={`min-h-[38px] px-3.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+                    alertsEnabled
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-sky-50'
+                  }`}
+                >
+                  <BellRing className="w-3.5 h-3.5" style={{ color: alertsEnabled ? '#047857' : theme.secondaryHex }} />
+                  <span>{alertsEnabled ? t.alertsActive : t.enableAlerts}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Contact Details (controlled by settings.showContactDetails) */}
+          {settings.showContactDetails !== false && (
+            <div className="bg-white border border-slate-200 rounded-3xl p-5 space-y-3 shadow-xs">
+              <h2 className={`text-sm font-extrabold ${theme.primaryTextClass}`}>{t.contactSectionTitle}</h2>
+              <div className="flex flex-wrap items-center gap-2.5">
                 <a
                   href="mailto:okamel441@gmail.com"
-                  className={`min-h-[44px] px-4 rounded-xl border ${theme.surfaceBorderClass} ${theme.surfaceSoftBgClass} ${theme.primaryTextClass} text-xs sm:text-sm font-semibold inline-flex items-center gap-2 hover:opacity-85 transition-opacity`}
+                  className={`min-h-[42px] px-4 rounded-xl border ${theme.surfaceBorderClass} ${theme.surfaceSoftBgClass} ${theme.primaryTextClass} text-xs sm:text-sm font-semibold inline-flex items-center gap-2 hover:opacity-85 transition-opacity`}
                 >
                   <Mail className="w-4 h-4 shrink-0" style={{ color: theme.secondaryHex }} />
-                  <span className="text-slate-500 font-normal">{t.contactEmailLabel}:</span>
                   <span dir="ltr" className="font-mono-tabular">okamel441@gmail.com</span>
                 </a>
 
                 <a
                   href="tel:+201119843222"
-                  className={`min-h-[44px] px-4 rounded-xl border ${theme.surfaceBorderClass} ${theme.surfaceSoftBgClass} ${theme.primaryTextClass} text-xs sm:text-sm font-semibold inline-flex items-center gap-2 hover:opacity-85 transition-opacity`}
+                  className={`min-h-[42px] px-4 rounded-xl border ${theme.surfaceBorderClass} ${theme.surfaceSoftBgClass} ${theme.primaryTextClass} text-xs sm:text-sm font-semibold inline-flex items-center gap-2 hover:opacity-85 transition-opacity`}
                 >
                   <Phone className="w-4 h-4 shrink-0" style={{ color: theme.secondaryHex }} />
-                  <span className="text-slate-500 font-normal">{t.contactPhoneLabel}:</span>
                   <span dir="ltr" className="font-mono-tabular">+201119843222</span>
                 </a>
               </div>
             </div>
           )}
 
+          {/* Support Ticket Form (passed from App with isAdmin={false}) */}
+          {accountExtraSlot && <div>{accountExtraSlot}</div>}
+
           {/* Refund & Exchange Policy */}
-          <div className="space-y-4">
-            <div className="space-y-1.5">
-              <h3 className={`text-base sm:text-lg font-extrabold ${theme.primaryTextClass} flex items-center gap-2`}>
+          <div className="bg-white border border-slate-200 rounded-3xl p-5 sm:p-6 space-y-4 shadow-xs">
+            <div className="space-y-1">
+              <h3 className={`text-base font-extrabold ${theme.primaryTextClass} flex items-center gap-2`}>
                 <ShieldCheck className="w-5 h-5 shrink-0" style={{ color: theme.secondaryHex }} />
                 <span>{t.policyTitle}</span>
               </h3>
-              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed max-w-4xl">
-                {t.policyIntro}
-              </p>
+              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">{t.policyIntro}</p>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              {/* Eligible Cases */}
-              <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-4 space-y-2.5">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-4 space-y-2">
                 <div className="flex items-start gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
                   <div>
-                    <h4 className="text-xs sm:text-sm font-bold text-emerald-950">
-                      {t.policyEligibleTitle}
-                    </h4>
-                    <p className="text-[11px] sm:text-xs text-emerald-800/90 mt-0.5">
-                      {t.policyEligibleSub}
-                    </p>
+                    <h4 className="text-xs sm:text-sm font-bold text-emerald-950">{t.policyEligibleTitle}</h4>
+                    <p className="text-[11px] text-emerald-800/90 mt-0.5">{t.policyEligibleSub}</p>
                   </div>
                 </div>
-                <ul className="space-y-1.5 text-xs text-slate-700 ps-5 list-disc leading-relaxed">
+                <ul className="space-y-1 text-xs text-slate-700 ps-5 list-disc leading-relaxed">
                   {t.policyEligibleItems.map((line, i) => (
                     <li key={i}>{line}</li>
                   ))}
                 </ul>
               </div>
 
-              {/* Ineligible Cases */}
-              <div className="rounded-xl border border-rose-200/80 bg-rose-50/35 p-4 space-y-2.5">
+              <div className="rounded-2xl border border-rose-200/80 bg-rose-50/35 p-4 space-y-2">
                 <div className="flex items-start gap-2">
                   <AlertCircle className="w-4 h-4 text-rose-700 shrink-0 mt-0.5" />
-                  <h4 className="text-xs sm:text-sm font-bold text-rose-950">
-                    {t.policyIneligibleTitle}
-                  </h4>
+                  <h4 className="text-xs sm:text-sm font-bold text-rose-950">{t.policyIneligibleTitle}</h4>
                 </div>
-                <ul className="space-y-1.5 text-xs text-slate-700 ps-5 list-disc leading-relaxed">
+                <ul className="space-y-1 text-xs text-slate-700 ps-5 list-disc leading-relaxed">
                   {t.policyIneligibleItems.map((line, i) => (
                     <li key={i}>{line}</li>
                   ))}
@@ -1247,8 +1689,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
               </div>
             </div>
 
-            {/* Important Notes & Closing */}
-            <div className={`rounded-xl border ${theme.surfaceBorderClass} ${theme.surfaceSoftBgClass} p-4 space-y-2`}>
+            <div className={`rounded-2xl border ${theme.surfaceBorderClass} ${theme.surfaceSoftBgClass} p-4 space-y-1.5`}>
               <div className={`flex items-center gap-2 text-xs sm:text-sm font-bold ${theme.primaryTextClass}`}>
                 <FileText className="w-4 h-4 shrink-0" style={{ color: theme.secondaryHex }} />
                 <span>{t.policyNotesTitle}</span>
@@ -1264,27 +1705,11 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
             </div>
           </div>
         </div>
-      </footer>
-
-      {/* Floating Cart Summary Pill on Desktop */}
-      {cartItemCount > 0 && (
-        <div className="hidden md:flex fixed bottom-20 end-6 z-30">
-          <button
-            onClick={() => setCartOpen(true)}
-            className={`min-h-[48px] px-6 rounded-2xl ${theme.primaryBtnGradientClass} border ${theme.menuHeaderBorderClass} text-white shadow-xl flex items-center gap-4 hover:brightness-110 transition-all cursor-pointer`}
-          >
-            <div className="flex items-center gap-2">
-              <ShoppingBag className={`w-5 h-5 ${theme.accentTextClass}`} />
-              <span className="text-sm font-bold">
-                {t.cartTitle} ({cartItemCount})
-              </span>
-            </div>
-            <span className={`text-sm font-extrabold tabular-nums ${theme.accentTextClass}`}>
-              {formatMoney(cartCalculations.total, currency, lang)}
-            </span>
-          </button>
-        </div>
       )}
+
+      {/* =====================================================================
+          SHARED MODALS (Item Details, Cart Drawer, QR Share, Promo Spotlight)
+         ===================================================================== */}
 
       {/* Item Detail & Customer Reviews Modal */}
       {selectedItem && (
@@ -1298,6 +1723,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                 className="w-full h-full object-cover"
               />
               <button
+                type="button"
                 onClick={() => setSelectedItem(null)}
                 className="absolute top-3 end-3 min-h-[40px] min-w-[40px] rounded-full bg-white/95 text-[#05384C] flex items-center justify-center shadow hover:bg-white cursor-pointer"
                 aria-label={t.close}
@@ -1306,35 +1732,35 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
               </button>
             </div>
 
-            <div className="p-6 overflow-y-auto space-y-6">
+            <div className="p-5 sm:p-6 overflow-y-auto space-y-6">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
-                  <h3 className="text-xl font-bold text-[#05384C]">{getItemName(selectedItem, lang)}</h3>
+                  <h3 className={`text-xl font-bold ${theme.primaryTextClass}`}>{getItemName(selectedItem, lang)}</h3>
                   <p className="mt-1.5 text-sm text-slate-600">{getItemDesc(selectedItem, lang)}</p>
                   <div className="mt-2 text-xs text-slate-500 tabular-nums">
                     {selectedItem.prepMinutes} {t.prepMins} · {selectedItem.calories} {t.caloriesLabel}
                   </div>
                 </div>
                 <div className="text-end">
-                  <div className="text-xl font-bold text-[#05384C] tabular-nums">
+                  <div className={`text-xl font-bold tabular-nums ${theme.primaryTextClass}`}>
                     {formatMoney(getItemPriceInCurrency(selectedItem, currency, settings), currency, lang)}
                   </div>
                   <button
+                    type="button"
                     disabled={!selectedItem.available}
                     onClick={() => {
                       addToCart(selectedItem);
                       setSelectedItem(null);
                     }}
-                    className="mt-2 min-h-[44px] px-5 rounded-xl bg-gradient-to-b from-[#074B63] to-[#042E3F] text-white text-sm font-bold hover:brightness-110 transition-all cursor-pointer"
+                    className={`mt-2 min-h-[44px] px-5 rounded-xl ${theme.primaryBtnGradientClass} text-white text-sm font-bold hover:brightness-110 transition-all cursor-pointer disabled:opacity-50`}
                   >
                     {t.addToCart}
                   </button>
                 </div>
               </div>
 
-              {/* Reviews Section */}
               <div className="border-t border-sky-100 pt-5 space-y-4">
-                <h4 className="text-sm font-semibold text-[#05384C] flex items-center gap-2">
+                <h4 className={`text-sm font-semibold flex items-center gap-2 ${theme.primaryTextClass}`}>
                   <Star className="w-4 h-4 text-amber-400 fill-amber-400" />
                   <span>{t.reviewsLabel}</span>
                 </h4>
@@ -1359,7 +1785,6 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                   )}
                 </div>
 
-                {/* Add Review Form */}
                 <form onSubmit={handlePostReview} className="bg-sky-50/50 border border-sky-100 rounded-xl p-4 space-y-3">
                   <div className="text-xs font-semibold text-[#05384C]">{t.writeReview}</div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1383,9 +1808,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                         >
                           <Star
                             className={`w-4 h-4 ${
-                              star <= reviewRating
-                                ? 'fill-amber-400 text-amber-400'
-                                : 'text-slate-300'
+                              star <= reviewRating ? 'fill-amber-400 text-amber-400' : 'text-slate-300'
                             }`}
                           />
                         </button>
@@ -1404,7 +1827,8 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                   <button
                     type="submit"
                     disabled={submittingReview}
-                    className="min-h-[40px] px-4 rounded-lg bg-[#05384C] text-white text-xs font-medium hover:bg-[#084C64] transition-colors cursor-pointer"
+                    className="min-h-[40px] px-4 rounded-lg text-white text-xs font-medium hover:brightness-110 transition-colors cursor-pointer"
+                    style={{ backgroundColor: theme.primaryHex }}
                   >
                     {t.submitReview}
                   </button>
@@ -1430,6 +1854,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                 </h3>
               </div>
               <button
+                type="button"
                 onClick={() => setCartOpen(false)}
                 className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-sky-100 hover:bg-white/10 cursor-pointer"
                 aria-label={t.close}
@@ -1512,17 +1937,13 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                       </button>
                     </div>
                     {promoFeedback && (
-                      <p
-                        className={`text-[11px] font-semibold px-1 ${
-                          promoFeedback.ok ? 'text-emerald-700' : 'text-rose-600'
-                        }`}
-                      >
+                      <p className={`text-[11px] font-semibold px-1 ${promoFeedback.ok ? 'text-emerald-700' : 'text-rose-600'}`}>
                         {promoFeedback.text}
                       </p>
                     )}
                   </div>
 
-                  {/* Required Room Number & Optional Guest Name & Notes */}
+                  {/* Room Number, Alias & Notes */}
                   <div className="space-y-3">
                     <div>
                       <label htmlFor="checkout-room-input" className="text-xs font-semibold text-[#05384C] block mb-1">
@@ -1567,7 +1988,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                     />
                   </div>
 
-                  {/* Integrated Electronic Payment Methods */}
+                  {/* Payment Methods */}
                   <div className="space-y-2">
                     <label className="text-xs font-semibold text-[#05384C] block">
                       {t.paymentMethodLabel}
@@ -1656,41 +2077,25 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                   <div className="bg-[#F4FAFC] border border-sky-100 rounded-2xl p-4 space-y-2 text-xs">
                     <div className="flex justify-between text-slate-600">
                       <span>{t.subtotal}</span>
-                      <span className="tabular-nums">
-                        {formatMoney(cartCalculations.rawSubtotal, currency, lang)}
-                      </span>
+                      <span className="tabular-nums">{formatMoney(cartCalculations.rawSubtotal, currency, lang)}</span>
                     </div>
                     {cartCalculations.discountAmount > 0 && (
                       <div className="flex justify-between text-emerald-700 font-medium">
-                        <span>
-                          {t.discountLabel} ({cartCalculations.discountPct}%)
-                        </span>
-                        <span className="tabular-nums">
-                          -{formatMoney(cartCalculations.discountAmount, currency, lang)}
-                        </span>
+                        <span>{t.discountLabel} ({cartCalculations.discountPct}%)</span>
+                        <span className="tabular-nums">-{formatMoney(cartCalculations.discountAmount, currency, lang)}</span>
                       </div>
                     )}
                     <div className="flex justify-between text-slate-600">
-                      <span>
-                        {t.tax} ({settings.taxPercent}%)
-                      </span>
-                      <span className="tabular-nums">
-                        {formatMoney(cartCalculations.taxAmount, currency, lang)}
-                      </span>
+                      <span>{t.tax} ({settings.taxPercent}%)</span>
+                      <span className="tabular-nums">{formatMoney(cartCalculations.taxAmount, currency, lang)}</span>
                     </div>
                     <div className="flex justify-between text-slate-600">
-                      <span>
-                        {t.serviceFee} ({settings.serviceFeePercent}%)
-                      </span>
-                      <span className="tabular-nums">
-                        {formatMoney(cartCalculations.serviceAmount, currency, lang)}
-                      </span>
+                      <span>{t.serviceFee} ({settings.serviceFeePercent}%)</span>
+                      <span className="tabular-nums">{formatMoney(cartCalculations.serviceAmount, currency, lang)}</span>
                     </div>
                     <div className="flex justify-between pt-2 border-t border-sky-200 text-sm font-bold text-[#05384C]">
                       <span>{t.total}</span>
-                      <span className="tabular-nums">
-                        {formatMoney(cartCalculations.total, currency, lang)}
-                      </span>
+                      <span className="tabular-nums">{formatMoney(cartCalculations.total, currency, lang)}</span>
                     </div>
                     <div className="pt-2 border-t border-sky-100 flex items-center justify-between text-[11px] text-slate-500 tabular-nums">
                       <span>EGP {equivalents.EGP.toLocaleString()}</span>
@@ -1711,7 +2116,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                 <button
                   type="submit"
                   disabled={placing}
-                  className="w-full min-h-[48px] rounded-xl bg-gradient-to-b from-[#074B63] to-[#042E3F] border border-[#E5B84B] text-white text-sm font-bold hover:brightness-110 transition-all disabled:opacity-60 cursor-pointer"
+                  className={`w-full min-h-[48px] rounded-xl ${theme.primaryBtnGradientClass} border ${theme.menuHeaderBorderClass} text-white text-sm font-bold hover:brightness-110 transition-all disabled:opacity-60 cursor-pointer`}
                 >
                   {placing ? t.placingOrder : t.placeOrder}
                 </button>
@@ -1721,7 +2126,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
         </div>
       )}
 
-      {/* Unified Menu QR Modal for Customer */}
+      {/* Unified Menu QR Modal */}
       {qrModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 overflow-y-auto">
           <div className={`w-full max-w-sm bg-white rounded-3xl border-2 ${theme.menuHeaderBorderClass} shadow-2xl overflow-hidden text-center my-auto max-h-[90dvh] overflow-y-auto`}>
@@ -1750,9 +2155,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
               <div className="text-base font-bold" style={{ color: theme.primaryHex }}>
                 {settings.qrTitle?.trim() || settings.cafeName}
               </div>
-              <p className="text-xs text-slate-600">
-                {settings.qrSubtitle?.trim() || t.singleQrSub}
-              </p>
+              <p className="text-xs text-slate-600">{settings.qrSubtitle?.trim() || t.singleQrSub}</p>
               <div className={`inline-flex p-4 rounded-2xl ${theme.surfaceSoftBgClass} border ${theme.surfaceBorderClass}`}>
                 <QRCodeSVG value={menuQrUrl} size={200} fgColor={theme.primaryHex} />
               </div>
@@ -1767,8 +2170,8 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
         </div>
       )}
 
-      {/* Centered QR-Immediate Promo Ad Popup Modal (Languages + Sound + Close Button -> Reveals Menu) */}
-      {adPopupOpen && (
+      {/* Promo Ad Spotlight Modal (User-Triggered from Carousel/Offers — Keeps Full Sound Controls) */}
+      {promoModalOpen && promoAd.enabled && hasPromoAdContent && (
         <div
           role="dialog"
           aria-modal="true"
@@ -1780,22 +2183,11 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
             className={`relative w-full max-w-lg bg-white border-2 ${theme.menuHeaderBorderClass} rounded-3xl overflow-hidden shadow-2xl my-auto max-h-[92dvh] flex flex-col`}
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Top Modal Header + Sound Control + Prominent Close Button */}
             <div className={`px-4 py-3 ${theme.headerBgClass} border-b ${theme.headerBorderClass} text-white flex items-center justify-between gap-2 shrink-0`}>
               <div className="min-w-0 flex flex-col gap-0.5">
                 <div className="flex items-center gap-2 text-xs sm:text-sm font-extrabold">
                   <Sparkles className={`w-4 h-4 shrink-0 ${theme.accentTextClass}`} />
-                  <span className="truncate">
-                    {lang === 'ar'
-                      ? 'عرض فريشلي المميز'
-                      : lang === 'fr'
-                        ? 'Sélection du jour'
-                        : lang === 'de'
-                          ? 'Tages-Empfehlung'
-                          : lang === 'ru'
-                            ? 'Предложение дня'
-                            : 'FRESHLY Spotlight'}
-                  </span>
+                  <span className="truncate">{lang === 'ar' ? 'عرض فريشلي المميز' : 'FRESHLY Spotlight'}</span>
                 </div>
                 {promoAd.autoDate && (
                   <div className={`text-[11px] font-semibold flex items-center gap-1.5 ${theme.accentTextClass} opacity-95`}>
@@ -1834,11 +2226,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                     }`}
                     aria-label={promoSoundMuted ? 'Unmute ad melody' : 'Mute ad melody'}
                   >
-                    {promoSoundMuted ? (
-                      <VolumeX className="w-4 h-4" />
-                    ) : (
-                      <Volume2 className="w-4 h-4" />
-                    )}
+                    {promoSoundMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
                     <span className="hidden sm:inline">
                       {promoSoundMuted
                         ? lang === 'ar'
@@ -1868,7 +2256,6 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
               </div>
             </div>
 
-            {/* Language Switcher Bar Inside Popup */}
             <div className={`px-3 sm:px-4 py-2 ${theme.surfaceSoftBgClass} border-b ${theme.surfaceBorderClass} flex flex-wrap items-center justify-center gap-1.5 shrink-0`}>
               {heroLanguages.map((item) => {
                 const active = lang === item.code;
@@ -1890,7 +2277,6 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
               })}
             </div>
 
-            {/* Scrollable Poster Gallery & Definition Body */}
             <div className="overflow-y-auto flex-1">
               {promoAd.images.length > 0 && (
                 <div className="bg-[#061A10]">
@@ -1907,9 +2293,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                         <button
                           type="button"
                           onClick={() =>
-                            setPromoSlideIdx(
-                              (prev) => (prev - 1 + promoAd.images.length) % promoAd.images.length
-                            )
+                            setPromoSlideIdx((prev) => (prev - 1 + promoAd.images.length) % promoAd.images.length)
                           }
                           className="absolute start-2.5 top-1/2 -translate-y-1/2 min-w-[40px] min-h-[40px] rounded-xl bg-slate-950/75 border border-white/25 text-white flex items-center justify-center hover:bg-slate-950 cursor-pointer"
                           aria-label="Previous photo"
@@ -1918,9 +2302,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                         </button>
                         <button
                           type="button"
-                          onClick={() =>
-                            setPromoSlideIdx((prev) => (prev + 1) % promoAd.images.length)
-                          }
+                          onClick={() => setPromoSlideIdx((prev) => (prev + 1) % promoAd.images.length)}
                           className="absolute end-2.5 top-1/2 -translate-y-1/2 min-w-[40px] min-h-[40px] rounded-xl bg-slate-950/75 border border-white/25 text-white flex items-center justify-center hover:bg-slate-950 cursor-pointer"
                           aria-label="Next photo"
                         >
@@ -1932,35 +2314,6 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                       </>
                     )}
                   </div>
-
-                  {promoAd.images.length > 1 && (
-                    <div className="px-3 py-2 bg-[#04120B] border-t border-white/10 flex items-center justify-center gap-2 overflow-x-auto">
-                      {promoAd.images.map((imgUrl, idx) => {
-                        const activeThumb = idx === safePromoIdx;
-                        return (
-                          <button
-                            key={`popup_promo_thumb_${idx}`}
-                            type="button"
-                            onClick={() => setPromoSlideIdx(idx)}
-                            className={`w-11 h-11 rounded-xl overflow-hidden shrink-0 border-2 transition-all cursor-pointer ${
-                              activeThumb
-                                ? 'border-emerald-400 scale-105'
-                                : 'border-white/20 opacity-70 hover:opacity-100'
-                            }`}
-                          >
-                            <img
-                              src={resolveAssetUrl(imgUrl)}
-                              alt={`${promoAd.title || 'Ad'} ${idx + 1}`}
-                              loading="lazy"
-                              decoding="async"
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover"
-                            />
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
                 </div>
               )}
 
@@ -1980,7 +2333,6 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
               )}
             </div>
 
-            {/* Footer Action Buttons: Close to Show Menu + Order Promoted Drinks */}
             <div className={`px-4 py-3 border-t ${theme.surfaceBorderClass} ${theme.surfaceSoftBgClass} flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0`}>
               <button
                 type="button"
@@ -1988,26 +2340,16 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                 onClick={() => {
                   closePromoPopup();
                   const targetCat =
-                    promoAd.categoryId === 'all' ||
-                    categories.some((c) => c.id === promoAd.categoryId)
+                    promoAd.categoryId === 'all' || categories.some((c) => c.id === promoAd.categoryId)
                       ? promoAd.categoryId
                       : 'all';
-                  selectCategoryAndScroll(targetCat);
+                  onChangeSubView('menu');
+                  setTimeout(() => selectCategoryAndScroll(targetCat), 80);
                 }}
                 className={`flex-1 min-h-[44px] px-4 rounded-xl ${theme.primaryBtnGradientClass} border ${theme.menuHeaderBorderClass} text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 hover:brightness-110 transition-all shadow-sm cursor-pointer`}
               >
                 <ShoppingBag className={`w-4 h-4 ${theme.accentTextClass}`} />
-                <span>
-                  {lang === 'ar'
-                    ? 'اطلب الآن من القائمة'
-                    : lang === 'fr'
-                      ? 'Commander maintenant'
-                      : lang === 'de'
-                        ? 'Jetzt bestellen'
-                        : lang === 'ru'
-                          ? 'Заказать сейчас'
-                          : 'Order Now'}
-                </span>
+                <span>{lang === 'ar' ? 'اطلب الآن من القائمة' : 'Order Now'}</span>
               </button>
 
               <button
@@ -2017,17 +2359,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                 className={`min-h-[44px] px-5 rounded-xl bg-white border ${theme.surfaceBorderClass} ${theme.primaryTextClass} text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 hover:bg-slate-50 transition-colors cursor-pointer`}
               >
                 <X className="w-4 h-4" />
-                <span>
-                  {lang === 'ar'
-                    ? 'إغلاق وعرض المنيو'
-                    : lang === 'fr'
-                      ? 'Fermer · Voir le menu'
-                      : lang === 'de'
-                        ? 'Schließen · Menü ansehen'
-                        : lang === 'ru'
-                          ? 'Закрыть · Открыть меню'
-                          : 'Close & View Menu'}
-                </span>
+                <span>{lang === 'ar' ? 'إغلاق وعرض المنيو' : 'Close & View Menu'}</span>
               </button>
             </div>
           </div>

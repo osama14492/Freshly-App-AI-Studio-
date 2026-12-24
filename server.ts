@@ -200,6 +200,7 @@ async function startServer(): Promise<void> {
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Freshly-Client');
     res.setHeader('Access-Control-Allow-Private-Network', 'true');
+    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(self)');
     if (req.method === 'OPTIONS') {
       res.status(204).end();
       return;
@@ -842,22 +843,63 @@ async function startServer(): Promise<void> {
         hmr: process.env.DISABLE_HMR !== 'true',
         watch: process.env.DISABLE_HMR === 'true' ? null : {},
       },
-      appType: 'spa',
+      appType: 'mpa',
     });
+
     app.use(vite.middlewares);
+
+    app.get('*', async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const reqPath = req.path || '/';
+        if (reqPath.startsWith('/api/')) {
+          next();
+          return;
+        }
+        const entryFile =
+          reqPath === '/admin-app' || reqPath.startsWith('/admin-app/')
+            ? 'admin-app.html'
+            : reqPath === '/admin' || reqPath.startsWith('/admin/')
+              ? 'admin.html'
+              : 'index.html';
+        const fullPath = path.resolve(__dirname, entryFile);
+        const rawHtml = fs.readFileSync(fullPath, 'utf8');
+        const transformed = await vite.transformIndexHtml(req.originalUrl, rawHtml);
+        res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8').setHeader('Cache-Control', 'no-cache').end(transformed);
+      } catch (err) {
+        next(err);
+      }
+    });
   } else {
     const distDir = path.resolve(__dirname, 'dist');
     app.use(
       express.static(distDir, {
         maxAge: '1h',
         setHeaders(res, filePath) {
-          if (filePath.endsWith('sw.js') || filePath.endsWith('index.html')) {
+          if (
+            filePath.endsWith('sw.js') ||
+            filePath.endsWith('index.html') ||
+            filePath.endsWith('admin.html') ||
+            filePath.endsWith('admin-app.html') ||
+            filePath.endsWith('.webmanifest')
+          ) {
             res.setHeader('Cache-Control', 'no-cache');
+          }
+          if (filePath.endsWith('.webmanifest')) {
+            res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
           }
         },
       })
     );
+    app.get(['/admin-app', '/admin-app/*'], (_req: Request, res: Response) => {
+      res.setHeader('Cache-Control', 'no-cache');
+      res.sendFile(path.join(distDir, 'admin-app.html'));
+    });
+    app.get(['/admin', '/admin/*'], (_req: Request, res: Response) => {
+      res.setHeader('Cache-Control', 'no-cache');
+      res.sendFile(path.join(distDir, 'admin.html'));
+    });
     app.get('*', (_req: Request, res: Response) => {
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }

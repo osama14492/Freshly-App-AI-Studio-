@@ -10,38 +10,7 @@ export default defineConfig(() => {
   const withLeading = rawBase.startsWith('/') ? rawBase : `/${rawBase}`;
   const normalizedBase = withLeading.endsWith('/') ? withLeading : `${withLeading}/`;
 
-  const pwaManifest = {
-    id: normalizedBase,
-    name: 'FRESHLY · Premier Beveridge Co',
-    short_name: 'FRESHLY',
-    description:
-      'FRESHLY Premier Beveridge Co — Good Drinks... Good Mood. 5-language QR ordering, smart inventory, and EGP/EUR/USD thermal billing.',
-    theme_color: '#06283D',
-    background_color: '#F4FAFC',
-    display: 'standalone' as const,
-    start_url: normalizedBase,
-    scope: normalizedBase,
-    icons: [
-      {
-        src: `${normalizedBase}pwa-192x192.png`,
-        sizes: '192x192',
-        type: 'image/png',
-        purpose: 'any',
-      },
-      {
-        src: `${normalizedBase}pwa-512x512.png`,
-        sizes: '512x512',
-        type: 'image/png',
-        purpose: 'any',
-      },
-      {
-        src: `${normalizedBase}pwa-maskable-512x512.png`,
-        sizes: '512x512',
-        type: 'image/png',
-        purpose: 'maskable',
-      },
-    ],
-  };
+  const adminManifestPath = path.resolve(__dirname, 'public/manifests/admin.webmanifest');
 
   return {
     base: normalizedBase,
@@ -50,13 +19,30 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['favicon.ico', 'icon.svg', 'apple-touch-icon.png', 'sw-notifications.js'],
-        manifest: pwaManifest,
+        includeAssets: [
+          'favicon.ico',
+          'icon.svg',
+          'apple-touch-icon.png',
+          'sw-notifications.js',
+          'manifests/admin.webmanifest',
+          'icons/customer-180x180.png',
+          'icons/customer-192x192.png',
+          'icons/customer-512x512.png',
+          'icons/customer-maskable-512x512.png',
+          'icons/admin-180x180.png',
+          'icons/admin-192x192.png',
+          'icons/admin-512x512.png',
+          'icons/admin-maskable-512x512.png',
+        ],
+        // Keep manifest: false so ONLY admin.html and admin-app.html link admin.webmanifest; customer index.html stays an instant web page
+        manifest: false,
+        injectManifest: undefined,
         workbox: {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-          navigateFallbackDenylist: [/^\/__/, /^\/api/],
+          navigateFallback: `${normalizedBase}index.html`,
+          navigateFallbackDenylist: [/^\/__/, /^\/api/, /^\/admin(?:-app)?(?:\/|$|\?)/],
           importScripts: [`${normalizedBase}sw-notifications.js`],
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,webp,woff,woff2}'],
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,webp,woff,woff2,webmanifest}'],
           globIgnores: ['**/assets/aistudio/**', 'assets/aistudio/**'],
           runtimeCaching: [
             {
@@ -96,19 +82,25 @@ export default defineConfig(() => {
           type: 'module',
         },
       }),
-      // Serve manifest.webmanifest in dev and purge any previously cached dev-sw.js registrations.
+      // Serve manifests in dev and purge any previously cached dev-sw.js registrations.
       {
         name: 'serve-manifest-and-purge-dev-sw',
         apply: 'serve',
         configureServer(server) {
           server.middlewares.use((req, res, next) => {
-            if (req.url === '/manifest.webmanifest') {
+            const urlPath = (req.url || '').split('?')[0];
+            if (urlPath === '/manifests/admin.webmanifest') {
               res.statusCode = 200;
               res.setHeader('Content-Type', 'application/manifest+json');
-              res.end(JSON.stringify(pwaManifest, null, 2));
+              if (fs.existsSync(adminManifestPath)) {
+                res.end(fs.readFileSync(adminManifestPath, 'utf8'));
+              } else {
+                res.statusCode = 404;
+                res.end('{}');
+              }
               return;
             }
-            if (req.url?.startsWith('/dev-sw.js') || req.url?.startsWith('/sw.js')) {
+            if (urlPath.startsWith('/dev-sw.js') || urlPath.startsWith('/sw.js')) {
               res.statusCode = 200;
               res.setHeader('Content-Type', 'application/javascript');
               res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
@@ -126,10 +118,6 @@ export default defineConfig(() => {
             }
             next();
           });
-        },
-        transformIndexHtml(html) {
-          if (html.includes('rel="manifest"')) return html;
-          return html.replace('</head>', '  <link rel="manifest" href="/manifest.webmanifest" />\n  </head>');
         },
       },
       // Copies src/assets into dist/ so root-relative URLs like
@@ -160,6 +148,11 @@ export default defineConfig(() => {
       sourcemap: false,
       chunkSizeWarningLimit: 900,
       rolldownOptions: {
+        input: {
+          main: path.resolve(__dirname, 'index.html'),
+          admin: path.resolve(__dirname, 'admin.html'),
+          adminApp: path.resolve(__dirname, 'admin-app.html'),
+        },
         output: {
           manualChunks(id) {
             if (id.includes('node_modules/firebase') || id.includes('node_modules/@firebase')) {
