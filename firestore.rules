@@ -277,8 +277,8 @@ service cloud.firestore {
       && data.taxAmount is number && data.taxAmount >= 0 && data.taxAmount <= 1000000
       && data.serviceAmount is number && data.serviceAmount >= 0 && data.serviceAmount <= 1000000
       && data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 1000000
-      && data.paymentMethod in ['card', 'apple_pay', 'instapay', 'cash']
-      && data.paymentStatus in ['paid', 'pending_cash', 'pending_gateway', 'refunded']
+      && data.paymentMethod in ['XPAY', 'card', 'apple_pay', 'instapay', 'cash']
+      && data.paymentStatus in ['paid', 'pending_cash', 'pending_gateway', 'PENDING_VERIFICATION', 'refunded']
       && data.paymentRef is string && data.paymentRef.size() <= 64
       && data.status in ['pending', 'preparing', 'ready', 'on_hold', 'served', 'cancelled']
       && data.language in ['ar', 'en', 'fr', 'de', 'ru']
@@ -595,7 +595,8 @@ service cloud.firestore {
             && incoming().createdAt == request.time
             && (
               (incoming().paymentMethod == 'cash' && incoming().paymentStatus == 'pending_cash') ||
-              (incoming().paymentMethod != 'cash' && incoming().paymentStatus in ['paid', 'pending_gateway'])
+              (incoming().paymentMethod == 'XPAY' && incoming().paymentStatus == 'PENDING_VERIFICATION') ||
+              (incoming().paymentMethod in ['card', 'apple_pay', 'instapay'] && incoming().paymentStatus in ['paid', 'pending_gateway'])
             )
           ) ||
           (

@@ -73,6 +73,7 @@ import {
 import { MenuBannerAndTicker } from './MenuBannerAndTicker';
 import { MoodPickerModal } from './MoodPickerModal';
 import { OrderTrackingDrawer } from './OrderTrackingDrawer';
+import { XPayPaymentCard } from './XPayPaymentCard';
 
 export type CustomerSubView = 'menu' | 'offers' | 'tracker' | 'support';
 
@@ -186,7 +187,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
   // Checkout state
   const [customerAlias, setCustomerAlias] = useState('');
   const [orderNotes, setOrderNotes] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('card');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
   const [visaSubMode, setVisaSubMode] = useState<'nfc_at_table' | 'online_gateway'>(
     settings.visaOnlineEnabled ? 'online_gateway' : 'nfc_at_table'
   );
@@ -589,16 +590,10 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
         cart,
         tableNumber: cleanRoom,
         customerAlias: customerAlias.trim() || `${t.roomLabel} ${cleanRoom}`,
-        notes:
-          paymentMethod === 'card'
-            ? `${orderNotes ? orderNotes + ' · ' : ''}${
-                visaSubMode === 'online_gateway' ? 'Visa Online Gateway' : 'Visa NFC SoftPOS'
-              }${cardLast4 ? ` ****${cardLast4}` : ''}`
-            : orderNotes.trim(),
+        notes: orderNotes.trim(),
         paymentMethod,
         discountPercent: appliedDeal ? appliedDeal.discountPercent : 0,
         promoCode: appliedDeal ? appliedDeal.promoCode : '',
-        visaSubMode: paymentMethod === 'card' ? visaSubMode : undefined,
         idempotencyKey,
       });
       if (created) {
@@ -1595,41 +1590,52 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                           {formatMoney(activeOrder.totalAmount, activeOrder.currency, lang)}
                         </div>
                         <div className="text-xs text-slate-500">
-                          {activeOrder.paymentMethod.toUpperCase()} ·{' '}
-                          {activeOrder.paymentStatus === 'pending_gateway'
-                            ? lang === 'ar'
-                              ? 'بانتظار السحب بالفيزا / البوابة'
-                              : 'Pending Visa / NFC'
-                            : activeOrder.paymentStatus}
+                          {activeOrder.paymentMethod === 'XPAY'
+                            ? 'XPay'
+                            : activeOrder.paymentMethod === 'cash'
+                              ? t.payCash
+                              : activeOrder.paymentMethod.toUpperCase()}{' '}
+                          ·{' '}
+                          {activeOrder.paymentStatus === 'PENDING_VERIFICATION' ? (
+                            <span className="font-bold text-amber-700">{t.xpayAwaitingBadge}</span>
+                          ) : activeOrder.paymentStatus === 'pending_gateway' ? (
+                            lang === 'ar' ? 'بانتظار التأكيد' : 'Pending Payment'
+                          ) : (
+                            activeOrder.paymentStatus
+                          )}
                         </div>
                       </div>
                     </div>
 
-                    {pendingCheckoutUrl && activeOrder.paymentStatus === 'pending_gateway' && (
-                      <div className="p-4 rounded-2xl bg-sky-50 border border-sky-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                        <div className="text-xs text-[#05384C]">
-                          <div className="font-bold">
-                            {lang === 'ar'
-                              ? 'بوابة الدفع بالفيزا جاهزة لإتمام السداد'
-                              : 'Secure Visa Payment Gateway Ready'}
+                    {activeOrder.paymentMethod === 'XPAY' &&
+                      activeOrder.paymentStatus === 'PENDING_VERIFICATION' && (
+                        <XPayPaymentCard
+                          totalAmount={activeOrder.totalAmount}
+                          currency={activeOrder.currency}
+                          lang={lang}
+                          orderNumber={activeOrder.orderNumber}
+                          showAwaitingBadge
+                        />
+                      )}
+
+                    {activeOrder.paymentMethod !== 'XPAY' &&
+                      pendingCheckoutUrl &&
+                      activeOrder.paymentStatus === 'pending_gateway' && (
+                        <div className="p-4 rounded-2xl bg-sky-50 border border-sky-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                          <div className="text-xs text-[#05384C]">
+                            <div className="font-bold">{t.xpayTitle}</div>
                           </div>
-                          <div className="text-slate-600 mt-0.5">
-                            {lang === 'ar'
-                              ? 'اضغط الزر لإتمام الدفع بالفيزا بأمان، وسيصل إشعار التأكيد للكاشير.'
-                              : 'Tap to complete your Visa payment securely via the payment gateway.'}
-                          </div>
+                          <a
+                            href={pendingCheckoutUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="min-h-[42px] px-4 rounded-xl bg-[#05384C] text-white text-xs font-extrabold flex items-center justify-center gap-2 hover:brightness-110 shrink-0"
+                          >
+                            <CreditCard className="w-4 h-4" />
+                            <span>{t.xpayPayNow}</span>
+                          </a>
                         </div>
-                        <a
-                          href={pendingCheckoutUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="min-h-[42px] px-4 rounded-xl bg-[#0F479C] text-white text-xs font-extrabold flex items-center justify-center gap-2 hover:brightness-110 shrink-0"
-                        >
-                          <CreditCard className="w-4 h-4" />
-                          <span>{lang === 'ar' ? 'ادفع بالفيزا الآن' : 'Pay by Visa Now'}</span>
-                        </a>
-                      </div>
-                    )}
+                      )}
 
                     {activeOrder.status !== 'cancelled' && (
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -2163,19 +2169,17 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                     />
                   </div>
 
-                  {/* Payment Methods */}
-                  <div className="space-y-2">
+                  {/* Payment Methods (Cash & XPay Only) */}
+                  <div className="space-y-2.5">
                     <label className="text-xs font-semibold text-[#05384C] block">
                       {t.paymentMethodLabel}
                     </label>
-                    <div className="grid grid-cols-1 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       {(
                         [
-                          { id: 'card', label: t.payCard, icon: CreditCard },
-                          { id: 'apple_pay', label: t.payApple, icon: Smartphone },
-                          { id: 'instapay', label: t.payInstapay, icon: Wallet },
-                          { id: 'cash', label: t.payCash, icon: Receipt },
-                        ] as const
+                          { id: 'cash' as const, label: t.payCash, icon: Receipt },
+                          { id: 'XPAY' as const, label: t.payXpay, icon: CreditCard },
+                        ]
                       ).map((pm) => {
                         const Icon = pm.icon;
                         const active = paymentMethod === pm.id;
@@ -2184,67 +2188,26 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                             key={pm.id}
                             type="button"
                             onClick={() => setPaymentMethod(pm.id)}
-                            className={`min-h-[44px] px-3.5 rounded-xl border flex items-center gap-3 text-xs font-medium transition-colors cursor-pointer ${
+                            className={`min-h-[48px] px-3.5 rounded-xl border-2 flex items-center gap-2.5 text-xs font-bold transition-all cursor-pointer ${
                               active
-                                ? 'bg-sky-50 border-[#0284C7] text-[#05384C]'
-                                : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                                ? 'bg-[#05384C] border-[#D49B2A] text-white shadow-sm'
+                                : 'bg-white border-slate-200 text-[#05384C] hover:bg-sky-50/70'
                             }`}
                           >
-                            <Icon className={`w-4 h-4 ${active ? 'text-[#0284C7]' : 'text-slate-400'}`} />
-                            <span>{pm.label}</span>
+                            <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#FCE588]' : 'text-[#05384C]/60'}`} />
+                            <span className="truncate">{pm.label}</span>
                           </button>
                         );
                       })}
                     </div>
 
-                    {paymentMethod === 'card' && (
-                      <div className="p-3 rounded-xl bg-[#F4FAFC] border border-sky-200 space-y-2.5 text-xs">
-                        <div className="grid grid-cols-2 gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setVisaSubMode('nfc_at_table')}
-                            className={`min-h-[38px] px-2.5 rounded-lg border text-[11px] font-bold cursor-pointer transition-colors ${
-                              visaSubMode === 'nfc_at_table'
-                                ? 'bg-[#0F479C] text-white border-[#0F479C]'
-                                : 'bg-white text-[#05384C] border-sky-200 hover:bg-sky-50'
-                            }`}
-                          >
-                            {lang === 'ar'
-                              ? 'فيزا باللمس NFC (عند الكاشير)'
-                              : 'Visa NFC Tap (Cashier Phone)'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setVisaSubMode('online_gateway')}
-                            className={`min-h-[38px] px-2.5 rounded-lg border text-[11px] font-bold cursor-pointer transition-colors ${
-                              visaSubMode === 'online_gateway'
-                                ? 'bg-[#0F479C] text-white border-[#0F479C]'
-                                : 'bg-white text-[#05384C] border-sky-200 hover:bg-sky-50'
-                            }`}
-                          >
-                            {lang === 'ar' ? 'فيزا أونلاين (بوابة الدفع)' : 'Visa Online Gateway'}
-                          </button>
-                        </div>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-slate-600 text-[11px]">
-                            {visaSubMode === 'nfc_at_table'
-                              ? lang === 'ar'
-                                ? 'سيصل الطلب للكاشير للسحب عبر NFC من الموبايل'
-                                : 'Cashier will tap your Visa card via mobile NFC SoftPOS'
-                              : lang === 'ar'
-                                ? 'آخر 4 أرقام بالبطاقة (اختياري للمرجع)'
-                                : 'Last 4 digits (optional reference)'}
-                          </span>
-                          <input
-                            type="text"
-                            maxLength={4}
-                            value={cardLast4}
-                            onChange={(e) => setCardLast4(e.target.value.replace(/\D/g, ''))}
-                            aria-label="Card last 4 digits"
-                            className="w-16 px-2 py-1 rounded border border-sky-200 bg-white text-center font-mono-tabular"
-                          />
-                        </div>
-                      </div>
+                    {paymentMethod === 'XPAY' && (
+                      <XPayPaymentCard
+                        totalAmount={cartCalculations.total}
+                        currency={currency}
+                        lang={lang}
+                        compact
+                      />
                     )}
                   </div>
 

@@ -17,9 +17,9 @@ export type AppThemeId =
 
 export type OrderStatus = 'pending' | 'preparing' | 'ready' | 'on_hold' | 'served' | 'cancelled';
 
-export type PaymentMethod = 'card' | 'apple_pay' | 'instapay' | 'cash';
+export type PaymentMethod = 'XPAY' | 'cash' | 'card' | 'apple_pay' | 'instapay';
 
-export type PaymentStatus = 'paid' | 'pending_cash' | 'pending_gateway' | 'refunded';
+export type PaymentStatus = 'paid' | 'pending_cash' | 'pending_gateway' | 'PENDING_VERIFICATION' | 'refunded';
 
 export type PaymentGatewayProvider = 'none' | 'paymob' | 'geidea' | 'kashier' | 'stripe';
 

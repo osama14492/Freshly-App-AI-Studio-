@@ -895,7 +895,7 @@ export function buildAnalyticsReportHtml(params: {
         .join('')
     : `<tr><td colspan="4" class="empty">${escapeHtml(t.noActiveOrder)}</td></tr>`;
 
-  const payMethods: PaymentMethod[] = ['cash', 'card', 'apple_pay', 'instapay'];
+  const payMethods: PaymentMethod[] = ['cash', 'XPAY', 'card', 'apple_pay', 'instapay'];
   const payRowsHtml = payMethods
     .map((method) => {
       const cnt = analytics.paymentBreakdown[method] || 0;
@@ -1547,7 +1547,7 @@ export function buildShiftZReportHtml(params: {
       <table>
         <thead><tr><th>Method</th><th class="num">EGP</th></tr></thead>
         <tbody>
-          ${(['cash', 'card', 'apple_pay', 'instapay'] as PaymentMethod[])
+          ${(['cash', 'XPAY', 'card', 'apple_pay', 'instapay'] as PaymentMethod[])
             .map(
               (pm) =>
                 `<tr><td>${pm.toUpperCase()}</td><td class="num"><strong>${escapeHtml(

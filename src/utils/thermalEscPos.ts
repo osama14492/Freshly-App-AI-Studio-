@@ -81,7 +81,7 @@ export function buildEscPosReceiptBytes(order: CafeOrder, settings: CafeSettings
   return new Uint8Array(bytes);
 }
 
-interface BluetoothNavigator extends Navigator {
+interface BluetoothNavigator {
   bluetooth?: {
     requestDevice: (opts: {
       acceptAllDevices?: boolean;
@@ -149,7 +149,7 @@ export function buildEscPosZReportBytes(shift: ShiftReport, settings: CafeSettin
 }
 
 async function sendBytesBluetooth(data: Uint8Array, okMsg: string): Promise<{ ok: boolean; message: string }> {
-  const nav = navigator as BluetoothNavigator;
+  const nav = navigator as unknown as BluetoothNavigator;
   if (!nav.bluetooth) {
     return {
       ok: false,
@@ -190,7 +190,7 @@ async function sendBytesBluetooth(data: Uint8Array, okMsg: string): Promise<{ ok
 }
 
 async function sendBytesUsbSerial(data: Uint8Array, okMsg: string): Promise<{ ok: boolean; message: string }> {
-  const nav = navigator as BluetoothNavigator;
+  const nav = navigator as unknown as BluetoothNavigator;
   if (!nav.serial) {
     return {
       ok: false,

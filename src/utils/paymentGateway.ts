@@ -1,5 +1,9 @@
 import { NfcSoftPosProvider, PaymentGatewayProvider } from '../types/cafe';
 
+export const XPAY_PAYMENT_URL = "https://checkout.xpay.app/p/plink_live_1jAbHT8UFlkk3Wmf0u8XNF";
+
+export const FRESHLY_PAY_QR_PATH = "/freshly-images/freshly-pay-qr.png";
+
 export interface GatewayRuntimeStatus {
   ok: boolean;
   provider: string;

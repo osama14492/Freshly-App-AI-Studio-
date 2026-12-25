@@ -2067,12 +2067,16 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
     let paymentStatus: PaymentStatus =
       payload.paymentMethod === 'cash'
         ? 'pending_cash'
+        : payload.paymentMethod === 'XPAY'
+        ? 'PENDING_VERIFICATION'
         : payload.paymentMethod === 'card'
         ? 'pending_gateway'
         : 'paid';
     let paymentRef =
       payload.paymentMethod === 'cash'
         ? 'CASH-ROOM'
+        : payload.paymentMethod === 'XPAY'
+        ? `XPAY-PENDING-${Math.floor(100000 + Math.random() * 900000)}`
         : payload.paymentMethod === 'card'
         ? `VISA-NFC-PENDING-${Math.floor(100000 + Math.random() * 900000)}`
         : `PAY-${payload.paymentMethod.toUpperCase()}-${Math.floor(100000 + Math.random() * 900000)}`;
@@ -2843,7 +2847,9 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
     const serviceAmount = Number(((subtotal * settings.serviceFeePercent) / 100).toFixed(2));
     const totalAmount = Number((subtotal + taxAmount + serviceAmount).toFixed(2));
     const paymentStatus: PaymentStatus = isHold
-      ? payload.paymentMethod === 'card'
+      ? payload.paymentMethod === 'XPAY'
+        ? 'PENDING_VERIFICATION'
+        : payload.paymentMethod === 'card'
         ? 'pending_gateway'
         : 'pending_cash'
       : 'paid';
@@ -4506,7 +4512,7 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
       totalOrders: 0,
       totalConvertedEgp: 0,
       totalsByCurrency: { EGP: 0, EUR: 0, USD: 0 },
-      totalsByPayment: { card: 0, apple_pay: 0, instapay: 0, cash: 0 },
+      totalsByPayment: { XPAY: 0, card: 0, apple_pay: 0, instapay: 0, cash: 0 },
       notes: (notes || '').slice(0, 300),
       status: 'open' as const,
       closedAtIso: '',

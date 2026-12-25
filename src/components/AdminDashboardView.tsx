@@ -1272,6 +1272,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     const perCurrencyTotals: Record<Currency, number> = { EGP: 0, EUR: 0, USD: 0 };
     const perCurrencyCounts: Record<Currency, number> = { EGP: 0, EUR: 0, USD: 0 };
     const treasuryByPaymentEgp: Record<PaymentMethod, number> = {
+      XPAY: 0,
       cash: 0,
       card: 0,
       apple_pay: 0,
@@ -1304,7 +1305,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     const lowStock = inventory.filter((i) => i.quantity <= i.minThreshold);
 
     const itemCounts: Record<string, { name: string; qty: number; rev: number }> = {};
-    const paymentBreakdown: Record<string, number> = { card: 0, apple_pay: 0, instapay: 0, cash: 0 };
+    const paymentBreakdown: Record<string, number> = { XPAY: 0, card: 0, apple_pay: 0, instapay: 0, cash: 0 };
     for (const o of reportOrders) {
       paymentBreakdown[o.paymentMethod] = (paymentBreakdown[o.paymentMethod] || 0) + 1;
       for (const it of o.items) {
@@ -1384,7 +1385,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
   const liveShiftMetrics = useMemo(() => {
     const emptyCurr: Record<Currency, number> = { EGP: 0, EUR: 0, USD: 0 };
-    const emptyPay: Record<PaymentMethod, number> = { card: 0, apple_pay: 0, instapay: 0, cash: 0 };
+    const emptyPay: Record<PaymentMethod, number> = { XPAY: 0, card: 0, apple_pay: 0, instapay: 0, cash: 0 };
     if (!openShift) {
       return {
         shiftOrders: [] as CafeOrder[],
@@ -1401,7 +1402,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       return getOrderTimestampMs(o.createdAt) >= openedMs;
     });
     const totalsByCurrency: Record<Currency, number> = { EGP: 0, EUR: 0, USD: 0 };
-    const totalsByPayment: Record<PaymentMethod, number> = { card: 0, apple_pay: 0, instapay: 0, cash: 0 };
+    const totalsByPayment: Record<PaymentMethod, number> = { XPAY: 0, card: 0, apple_pay: 0, instapay: 0, cash: 0 };
     let totalConvertedEgp = 0;
     let cashSalesEgp = 0;
     for (const o of shiftOrders) {
@@ -2477,13 +2478,18 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               {filteredOrders.map((order) => {
                 const eq = getAllCurrencyEquivalents(order.totalAmount, order.currency, settings);
                 const isFreshArrival = newOrderIds.includes(order.id);
+                const isAwaitingXpay =
+                  order.paymentMethod === 'XPAY' &&
+                  order.paymentStatus === 'PENDING_VERIFICATION';
                 return (
                   <div
                     key={order.id}
                     className={`bg-white rounded-2xl p-5 space-y-4 shadow-xs border-2 transition-all ${
-                      isFreshArrival
-                        ? 'freshly-new-order-card border-[#0284C7]'
-                        : 'border-sky-100'
+                      isAwaitingXpay
+                        ? 'border-[#D49B2A] ring-2 ring-[#FCE588]/60'
+                        : isFreshArrival
+                          ? 'freshly-new-order-card border-[#0284C7]'
+                          : 'border-sky-100'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-3">
@@ -2539,15 +2545,21 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                                       : t.statusCancelled}
                           </span>
                           <span
-                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                            className={`px-2.5 py-0.5 rounded-md text-[10px] font-extrabold border ${
                               order.paymentStatus === 'paid'
                                 ? 'bg-emerald-50/70 text-emerald-700 border-emerald-200/80'
-                                : order.paymentStatus === 'pending_gateway'
-                                  ? 'bg-amber-50/70 text-amber-800 border-amber-200/80'
-                                  : 'bg-slate-50 text-slate-600 border-slate-200'
+                                : order.paymentStatus === 'PENDING_VERIFICATION'
+                                  ? 'bg-[#05384C] text-[#FCE588] border-[#D49B2A]'
+                                  : order.paymentStatus === 'pending_gateway'
+                                    ? 'bg-amber-50/70 text-amber-800 border-amber-200/80'
+                                    : 'bg-slate-50 text-slate-600 border-slate-200'
                             }`}
                           >
-                            {order.paymentStatus}
+                            {order.paymentStatus === 'PENDING_VERIFICATION'
+                              ? t.xpayAwaitingBadge
+                              : order.paymentMethod === 'XPAY'
+                                ? `XPay · ${order.paymentStatus}`
+                                : order.paymentStatus}
                           </span>
                         </div>
                       </div>
@@ -2603,7 +2615,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                               onUpdateOrderStatus(
                                 order,
                                 'on_hold',
-                                order.paymentMethod === 'card' ? 'pending_gateway' : 'pending_cash'
+                                order.paymentMethod === 'XPAY'
+                                  ? 'PENDING_VERIFICATION'
+                                  : order.paymentMethod === 'card'
+                                    ? 'pending_gateway'
+                                    : 'pending_cash'
                               )
                             }
                             className="min-h-[38px] px-3 rounded-lg bg-amber-500 text-slate-950 text-xs font-bold flex items-center gap-1 hover:bg-amber-400 cursor-pointer"
@@ -2649,7 +2665,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       )}
                       {canEditInvoices &&
                         order.status !== 'on_hold' &&
-                        (order.paymentStatus === 'pending_cash' || order.paymentStatus === 'pending_gateway') && (
+                        (order.paymentStatus === 'PENDING_VERIFICATION' ||
+                          order.paymentStatus === 'pending_cash' ||
+                          order.paymentStatus === 'pending_gateway') && (
                         <>
                           {order.paymentMethod === 'card' && order.paymentStatus === 'pending_gateway' && (() => {
                             const handoff = buildSoftPosHandoff({
@@ -2670,13 +2688,19 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           })()}
                           <button
                             onClick={() => onUpdateOrderStatus(order, order.status, 'paid')}
-                            className="min-h-[38px] px-3 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 text-xs font-medium cursor-pointer"
+                            className={
+                              order.paymentStatus === 'PENDING_VERIFICATION'
+                                ? 'min-h-[38px] px-3.5 rounded-lg bg-gradient-to-b from-[#FCE588] to-[#D49B2A] text-[#05384C] text-xs font-extrabold shadow-xs hover:brightness-105 cursor-pointer'
+                                : 'min-h-[38px] px-3 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 text-xs font-medium cursor-pointer'
+                            }
                           >
-                            {order.paymentStatus === 'pending_gateway'
-                              ? lang === 'ar'
-                                ? 'تأكيد تحصيل الفيزا'
-                                : 'Confirm Card Paid'
-                              : t.markPaid}
+                            {order.paymentStatus === 'PENDING_VERIFICATION'
+                              ? t.xpayMarkPaid
+                              : order.paymentStatus === 'pending_gateway'
+                                ? lang === 'ar'
+                                  ? 'تأكيد تحصيل الفيزا'
+                                  : 'Confirm Card Paid'
+                                : t.markPaid}
                           </button>
                         </>
                       )}
@@ -4100,7 +4124,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-sky-100">
-                      {(['cash', 'card', 'apple_pay', 'instapay'] as PaymentMethod[]).map((method) => (
+                      {(['cash', 'XPAY', 'card', 'apple_pay', 'instapay'] as PaymentMethod[]).map((method) => (
                         <tr
                           key={method}
                           className="odd:bg-white even:bg-sky-50/85 hover:bg-sky-100/60"
@@ -8573,7 +8597,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     </div>
                     <table className="w-full text-start text-xs border-collapse">
                       <tbody>
-                        {(['cash', 'card', 'apple_pay', 'instapay'] as const).map((pm) => (
+                        {(['cash', 'XPAY', 'card', 'apple_pay', 'instapay'] as const).map((pm) => (
                           <tr key={pm} className="odd:bg-white even:bg-sky-50/85">
                             <td className="py-2 px-4 text-slate-600 font-medium">{pm.toUpperCase()}</td>
                             <td className="py-2 px-4 text-end font-bold tabular-nums text-[#0B4F6C]">
@@ -9868,10 +9892,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   }
                   className="w-full min-h-[40px] px-3 rounded-xl border border-sky-200"
                 >
+                  <option value="XPAY">XPay (Online)</option>
+                  <option value="cash">Cash</option>
                   <option value="card">Card</option>
                   <option value="apple_pay">Apple Pay</option>
                   <option value="instapay">InstaPay</option>
-                  <option value="cash">Cash</option>
                 </select>
               </div>
               <div>
@@ -9887,6 +9912,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   className="w-full min-h-[40px] px-3 rounded-xl border border-sky-200"
                 >
                   <option value="paid">Paid</option>
+                  <option value="PENDING_VERIFICATION">Awaiting XPay Payment</option>
                   <option value="pending_cash">Pending Cash</option>
                   <option value="pending_gateway">Pending Visa / Gateway</option>
                   <option value="refunded">Refunded</option>

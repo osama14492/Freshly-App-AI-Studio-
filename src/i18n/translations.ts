@@ -54,6 +54,16 @@ export interface Translations {
   payApple: string;
   payInstapay: string;
   payCash: string;
+  payXpay: string;
+  xpayTitle: string;
+  xpayAmountDue: string;
+  xpayScanHint: string;
+  xpayPayNow: string;
+  xpayCopyLink: string;
+  xpayCopied: string;
+  xpayHelperNote: string;
+  xpayAwaitingBadge: string;
+  xpayMarkPaid: string;
   subtotal: string;
   tax: string;
   serviceFee: string;
@@ -343,7 +353,17 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     payCard: 'بطاقة بنكية (Visa / Mastercard)',
     payApple: 'Apple Pay / Google Pay',
     payInstapay: 'إنستا باي / محفظة إلكترونية',
-    payCash: 'الدفع نقداً عند الاستلام',
+    payCash: 'نقدي',
+    payXpay: 'الدفع الإلكتروني (XPay)',
+    xpayTitle: 'ادفع الآن عبر بوابة XPay',
+    xpayAmountDue: 'المبلغ المطلوب دفعه',
+    xpayScanHint: 'امسح رمز QR بكاميرا الهاتف أو اضغط الزر بالأسفل',
+    xpayPayNow: 'ادفع الآن عبر XPay',
+    xpayCopyLink: 'نسخ رابط الدفع',
+    xpayCopied: 'تم النسخ!',
+    xpayHelperNote: 'يرجى إدخال إجمالي الطلب بالضبط في صفحة XPay وإظهار إشعار الدفع للكاشير للتأكيد.',
+    xpayAwaitingBadge: 'بانتظار تأكيد الدفع عبر XPay',
+    xpayMarkPaid: 'تأكيد الدفع (مدفوع)',
     subtotal: 'المجموع الفرعي',
     tax: 'الضريبة',
     serviceFee: 'الخدمة',
@@ -642,7 +662,17 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     payCard: 'Credit / Debit Card',
     payApple: 'Apple Pay / Google Pay',
     payInstapay: 'InstaPay / Mobile Wallet',
-    payCash: 'Pay Cash on Delivery',
+    payCash: 'Cash',
+    payXpay: 'Pay Online (XPay)',
+    xpayTitle: 'Pay Online via XPay',
+    xpayAmountDue: 'Exact Amount Due',
+    xpayScanHint: 'Scan the QR code below or tap the button to pay',
+    xpayPayNow: 'Pay Now via XPay',
+    xpayCopyLink: 'Copy Payment Link',
+    xpayCopied: 'Copied!',
+    xpayHelperNote: 'Please enter the exact order total on XPay and show/confirm your payment receipt with the cashier.',
+    xpayAwaitingBadge: 'Awaiting XPay Payment',
+    xpayMarkPaid: 'Mark as Paid',
     subtotal: 'Subtotal',
     tax: 'Tax',
     serviceFee: 'Service',
@@ -941,7 +971,17 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     payCard: 'Carte Bancaire',
     payApple: 'Apple Pay / Google Pay',
     payInstapay: 'InstaPay / Portefeuille',
-    payCash: 'Espèces à la livraison',
+    payCash: 'Espèces',
+    payXpay: 'Payer en ligne (XPay)',
+    xpayTitle: 'Paiement en ligne via XPay',
+    xpayAmountDue: 'Montant exact à payer',
+    xpayScanHint: 'Scannez le QR code ou appuyez sur le bouton ci-dessous',
+    xpayPayNow: 'Payer via XPay',
+    xpayCopyLink: 'Copier le lien de paiement',
+    xpayCopied: 'Copié !',
+    xpayHelperNote: 'Veuillez saisir le montant exact sur XPay et présenter la confirmation au caissier.',
+    xpayAwaitingBadge: 'En attente du paiement XPay',
+    xpayMarkPaid: 'Marquer payé',
     subtotal: 'Sous-total',
     tax: 'TVA',
     serviceFee: 'Service',
@@ -1240,7 +1280,17 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     payCard: 'Kredit- / Debitkarte',
     payApple: 'Apple Pay / Google Pay',
     payInstapay: 'InstaPay / Wallet',
-    payCash: 'Barzahlung bei Lieferung',
+    payCash: 'Bar',
+    payXpay: 'Online bezahlen (XPay)',
+    xpayTitle: 'Online bezahlen über XPay',
+    xpayAmountDue: 'Exakter Zahlbetrag',
+    xpayScanHint: 'QR-Code scannen oder auf die Schaltfläche tippen',
+    xpayPayNow: 'Jetzt über XPay bezahlen',
+    xpayCopyLink: 'Zahlungslink kopieren',
+    xpayCopied: 'Kopiert!',
+    xpayHelperNote: 'Bitte geben Sie den genauen Gesamtbetrag bei XPay ein und zeigen Sie die Bestätigung an der Kasse.',
+    xpayAwaitingBadge: 'Wartet auf XPay-Zahlung',
+    xpayMarkPaid: 'Als bezahlt markieren',
     subtotal: 'Zwischensumme',
     tax: 'MwSt.',
     serviceFee: 'Service',
@@ -1539,7 +1589,17 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     payCard: 'Банковская карта',
     payApple: 'Apple Pay / Google Pay',
     payInstapay: 'InstaPay / Кошелёк',
-    payCash: 'Наличными при получении',
+    payCash: 'Наличные',
+    payXpay: 'Онлайн-оплата (XPay)',
+    xpayTitle: 'Онлайн-оплата через XPay',
+    xpayAmountDue: 'Точная сумма к оплате',
+    xpayScanHint: 'Отсканируйте QR-код или нажмите кнопку ниже',
+    xpayPayNow: 'Оплатить через XPay',
+    xpayCopyLink: 'Скопировать ссылку',
+    xpayCopied: 'Скопировано!',
+    xpayHelperNote: 'Введите точную сумму заказа на странице XPay и покажите подтверждение оплаты кассиру.',
+    xpayAwaitingBadge: 'Ожидает оплаты XPay',
+    xpayMarkPaid: 'Отметить оплаченным',
     subtotal: 'Подытог',
     tax: 'Налог',
     serviceFee: 'Сервис',

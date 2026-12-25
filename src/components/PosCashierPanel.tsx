@@ -1145,10 +1145,18 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
                     </div>
                   ))}
 
-                  {posActiveOrders.map((ord) => (
+                  {posActiveOrders.map((ord) => {
+                    const isAwaitingXpay =
+                      ord.paymentMethod === 'XPAY' &&
+                      ord.paymentStatus === 'PENDING_VERIFICATION';
+                    return (
                     <div
                       key={ord.id}
-                      className="rounded-xl border border-sky-200 bg-[#F4FAFC] p-3 space-y-2"
+                      className={`rounded-xl p-3 space-y-2 border-2 ${
+                        isAwaitingXpay
+                          ? 'border-[#D49B2A] bg-[#FFFDF5]'
+                          : 'border-sky-200 bg-[#F4FAFC]'
+                      }`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div>
@@ -1184,8 +1192,14 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
                           <div className="text-sm font-extrabold text-[#0B4F6C] tabular-nums">
                             {formatMoney(ord.totalAmount, ord.currency, lang)}
                           </div>
-                          <div className="text-[10px] text-slate-500">
-                            {ord.paymentMethod.toUpperCase()} ({ord.paymentStatus})
+                          <div className="text-[10px] text-slate-500 mt-0.5">
+                            {isAwaitingXpay ? (
+                              <span className="inline-flex px-2 py-0.5 rounded-md bg-[#05384C] text-[#FCE588] border border-[#D49B2A] font-extrabold">
+                                {t.xpayAwaitingBadge}
+                              </span>
+                            ) : (
+                              `${ord.paymentMethod.toUpperCase()} (${ord.paymentStatus})`
+                            )}
                           </div>
                         </div>
                       </div>
@@ -1209,7 +1223,11 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
                               onUpdateOrderStatus(
                                 ord,
                                 'on_hold',
-                                ord.paymentMethod === 'card' ? 'pending_gateway' : 'pending_cash'
+                                ord.paymentMethod === 'XPAY'
+                                  ? 'PENDING_VERIFICATION'
+                                  : ord.paymentMethod === 'card'
+                                    ? 'pending_gateway'
+                                    : 'pending_cash'
                               )
                             }
                             className="min-h-[34px] px-2.5 rounded-lg bg-amber-500 text-slate-950 text-[11px] font-extrabold flex items-center gap-1 hover:bg-amber-400 cursor-pointer"
@@ -1221,11 +1239,15 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
                         {onUpdateOrderStatus && (
                           <button
                             type="button"
-                            onClick={() => onUpdateOrderStatus(ord, 'served', 'paid')}
-                            className="min-h-[34px] px-2.5 rounded-lg bg-emerald-600 text-white text-[11px] font-bold flex items-center gap-1 hover:bg-emerald-700 cursor-pointer"
+                            onClick={() => onUpdateOrderStatus(ord, isAwaitingXpay ? ord.status : 'served', 'paid')}
+                            className={
+                              isAwaitingXpay
+                                ? 'min-h-[34px] px-2.5 rounded-lg bg-gradient-to-b from-[#FCE588] to-[#D49B2A] text-[#05384C] text-[11px] font-extrabold flex items-center gap-1 hover:brightness-105 cursor-pointer'
+                                : 'min-h-[34px] px-2.5 rounded-lg bg-emerald-600 text-white text-[11px] font-bold flex items-center gap-1 hover:bg-emerald-700 cursor-pointer'
+                            }
                           >
                             <Check className="w-3.5 h-3.5" />
-                            <span>{t.markPaid}</span>
+                            <span>{isAwaitingXpay ? t.xpayMarkPaid : t.markPaid}</span>
                           </button>
                         )}
                         <button
@@ -1238,7 +1260,8 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
                         </button>
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )
             ) : posSettledTodayOrders.length === 0 ? (
