@@ -79,6 +79,7 @@ export const CoastalLogo: React.FC<CoastalLogoProps> = ({
   }, [logoUrl]);
 
   const activeLogoUrl = '/celiano-logo.png';
+  if (activeLogoUrl && !imgFailed) {
     return (
       <img
         src={resolveAssetUrl(activeLogoUrl)}

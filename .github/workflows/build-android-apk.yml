@@ -1,4 +1,4 @@
-name: Build Updatable Android APK (FRESHLY Admin)
+name: Build Updatable Android APK (Celiano Admin)
 
 on:
   workflow_dispatch:
@@ -358,7 +358,7 @@ jobs:
       - name: Upload Updatable APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: FRESHLY-Android-APK-v${{ github.run_number }}
+          name: Celiano-Android-APK-v${{ github.run_number }}
           path: FRESHLY-v*-universal.apk
           retention-days: 90
 

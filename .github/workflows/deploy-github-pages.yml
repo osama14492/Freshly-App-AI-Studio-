@@ -1,4 +1,4 @@
-name: Deploy Live Menu to GitHub Pages (FRESHLY)
+name: Deploy Live Menu to GitHub Pages (Celiano)
 
 on:
   workflow_dispatch:
