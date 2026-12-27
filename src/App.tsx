@@ -770,23 +770,23 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
         const legacyNames = new Set([
           '',
           'BlueWave Café',
-          'FRESHLY · PREMIER BEVERIDGE CO.',
-          'FRESHLY PREMIER BEVERIDGE CO.',
-          'Freshly Premier Beveridge Co',
+          'CELIANO · COFFEE & DRINKS',
+          'CELIANO COFFEE & DRINKS',
+          'Celiano · Coffee & Drinks',
         ]);
         const legacyFooters = new Set([
           '',
-          'FRESHLY · PREMIER BEVERIDGE CO. — Good Drinks... Good Mood',
-          'Freshly Premier Beveridge Co — Good Drinks... Good Mood',
+          'CELIANO · COFFEE & DRINKS — Good Drinks... Good Mood',
+          'Celiano · Coffee & Drinks — Good Drinks... Good Mood',
         ]);
         setSettings((prev) => ({
           ...prev,
           ...raw,
           cafeName: legacyNames.has((raw.cafeName || '').trim())
-            ? 'FRESHLY · Premier Beveridge Co'
+            ? 'Celiano · Coffee & Drinks'
             : raw.cafeName,
           receiptFooter: legacyFooters.has((raw.receiptFooter || '').trim())
-            ? 'FRESHLY · Premier Beveridge Co — Good Drinks... Good Mood'
+            ? 'Celiano · Coffee & Drinks — Good Drinks... Good Mood'
             : raw.receiptFooter,
           promoAdAudioDataUrl:
             remotePromoAudioRef.current !== null
@@ -3909,7 +3909,7 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
       messageAr: (deal.messageAr || deal.titleAr || 'عرض خاص').slice(0, 240),
       messageEn: (deal.messageEn || deal.titleEn || 'Special Deal').slice(0, 240),
       discountPercent: Math.min(90, Math.max(1, Number(deal.discountPercent) || 10)),
-      promoCode: (deal.promoCode || 'FRESHLY').slice(0, 24),
+      promoCode: (deal.promoCode || 'Celiano').slice(0, 24),
       active: Boolean(deal.active),
       ...(deal.validDate ? { validDate: deal.validDate.slice(0, 30) } : {}),
     };
@@ -4211,7 +4211,7 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
               messageAr: (d.messageAr || d.titleAr || 'عرض خاص').slice(0, 240),
               messageEn: (d.messageEn || d.titleEn || 'Special Deal').slice(0, 240),
               discountPercent: Math.min(90, Math.max(1, Number(d.discountPercent) || 10)),
-              promoCode: (d.promoCode || 'FRESHLY').slice(0, 24),
+              promoCode: (d.promoCode || 'Celiano').slice(0, 24),
               active: Boolean(d.active),
               ...(d.validDate ? { validDate: d.validDate.slice(0, 30) } : {}),
               createdAt: serverTimestamp(),
@@ -5135,11 +5135,11 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
             <CoastalLogo palette={settings.logoPalette} logoUrl={settings.logoUrl} size={64} />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-[#06283D]">FRESHLY · Premier Beveridge Co</h1>
+            <h1 className="text-xl font-bold text-[#06283D]">Celiano · Coffee & Drinks</h1>
             <p className="mt-1.5 text-sm text-slate-600">
               {lang === 'ar'
                 ? 'تأكيد حساب Google للعودة إلى تطبيق الهاتف بصلاحيات الإدارة الكاملة.'
-                : 'Verify your Google account to return directly to the FRESHLY Android app.'}
+                : 'Verify your Google account to return directly to the Celiano Android app.'}
             </p>
           </div>
           {bridgeErr && (
@@ -5153,7 +5153,7 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
               className="w-full min-h-[48px] px-5 rounded-xl bg-emerald-600 text-white text-sm font-bold flex items-center justify-center gap-2 hover:bg-emerald-700 transition-colors"
             >
               <span>
-                {lang === 'ar' ? 'العودة إلى تطبيق FRESHLY الآن' : 'Return to FRESHLY App Now'}
+                {lang === 'ar' ? 'العودة إلى تطبيق سيليانو الآن' : 'Return to Celiano App Now'}
               </span>
             </a>
           ) : (
@@ -5228,7 +5228,7 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
                       WebkitTextFillColor: 'transparent',
                     }}
                   >
-                    FRESHLY
+                    Celiano
                   </span>
                   <span
                     className="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-wider text-slate-950"
@@ -5332,7 +5332,7 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
                     WebkitTextFillColor: 'transparent',
                   }}
                 >
-                  FRESHLY
+                  Celiano
                 </div>
                 <div className={`text-[8.5px] sm:text-[9.5px] font-bold tracking-[0.08em] ${activeTheme.accentTextClass} opacity-90 uppercase whitespace-nowrap`}>
                   Premier Beveridge Co

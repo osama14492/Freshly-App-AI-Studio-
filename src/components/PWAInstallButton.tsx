@@ -84,11 +84,11 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                 <h3 className="text-base font-bold text-[#06283D]">
                   {isIOS
                     ? isAr
-                      ? 'تثبيت تطبيق FRESHLY على iPhone / iPad'
+                      ? 'تثبيت تطبيق سيليانو على iPhone / iPad'
                       : 'Install FRESHLY on iPhone / iPad'
                     : isAr
-                      ? 'تحميل وتثبيت تطبيق FRESHLY على الهاتف'
-                      : 'Install or Download FRESHLY App'}
+                      ? 'تحميل وتثبيت تطبيق سيليانو على الهاتف'
+                      : 'Install or Download Celiano App'}
                 </h3>
               </div>
               <button

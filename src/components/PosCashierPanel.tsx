@@ -476,7 +476,7 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
                   WebkitTextFillColor: 'transparent',
                 }}
               >
-                FRESHLY
+                Celiano
               </div>
               <div
                 className="text-[10px] font-bold tracking-[0.14em] uppercase"

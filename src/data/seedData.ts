@@ -57,7 +57,7 @@ export const DEFAULT_PROMO_AD = {
 };
 
 export const DEFAULT_SETTINGS: CafeSettings = {
-  cafeName: 'FRESHLY · Premier Beveridge Co',
+  cafeName: 'Celiano · Coffee & Drinks',
   tagline: 'Good Drinks... Good Mood',
   logoPalette: 'aegean',
   appTheme: 'coastal_gold',
@@ -68,7 +68,7 @@ export const DEFAULT_SETTINGS: CafeSettings = {
   serviceFeePercent: 0,
   tableCount: 20,
   thermalWidth: '80mm',
-  receiptFooter: 'FRESHLY · Premier Beveridge Co — Good Drinks... Good Mood',
+  receiptFooter: 'Celiano · Coffee & Drinks — Good Drinks... Good Mood',
   soundAlertsEnabled: true,
   showContactDetails: true,
   orderAlertTone: 'maritime_bell',
@@ -2830,7 +2830,7 @@ export const INITIAL_INVENTORY: InventoryItem[] = [
     quantity: 120,
     minThreshold: 25,
     costPerUnitUsd: 0.75,
-    supplier: 'Freshly Roastery',
+    supplier: 'Celiano Roastery',
   },
   {
     id: 'inv_milk_base',
@@ -2841,7 +2841,7 @@ export const INITIAL_INVENTORY: InventoryItem[] = [
     quantity: 85,
     minThreshold: 20,
     costPerUnitUsd: 1.1,
-    supplier: 'Freshly Creamery',
+    supplier: 'Celiano Creamery',
   },
   {
     id: 'inv_fresh_fruits',
@@ -2918,18 +2918,18 @@ export const INITIAL_INVENTORY: InventoryItem[] = [
     quantity: 54,
     minThreshold: 15,
     costPerUnitUsd: 0.95,
-    supplier: 'Freshly Lab',
+    supplier: 'Celiano Lab',
   },
 ];
 
 export const INITIAL_DEALS: ExclusiveDeal[] = [
   {
     id: 'deal_freshly_coastal',
-    titleAr: 'عرض Freshly البحري · خصم 15%',
-    titleEn: 'Freshly Coastal Offer · 15% Off',
-    titleFr: 'Offre Côtière Freshly · -15%',
-    titleDe: 'Freshly Küsten-Angebot · 15% Rabatt',
-    titleRu: 'Морская акция Freshly · Скидка 15%',
+    titleAr: 'عرض سيليانو البحري · خصم 15%',
+    titleEn: 'Celiano Coastal Offer · 15% Off',
+    titleFr: 'Offre Côtière Celiano · -15%',
+    titleDe: 'Celiano Küsten-Angebot · 15% Rabatt',
+    titleRu: 'Морская акция Celiano · Скидка 15%',
     messageAr: 'استخدم كود FRESH15 للحصول على خصم 15% على الموهيتو والماتشا والآيس كوفي.',
     messageEn: 'Use code FRESH15 at checkout for 15% off Mojitos, Matcha & Iced Coffee.',
     discountPercent: 15,

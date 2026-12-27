@@ -1105,7 +1105,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     const apkConfig = {
       packageId: 'com.freshly.beveridge',
       appName: 'FRESHLY',
-      fullBrandName: 'FRESHLY · Premier Beveridge Co',
+      fullBrandName: 'Celiano · Coffee & Drinks',
       webDir: 'dist',
       bundledAllInOne: true,
       updatableInPlace: true,
@@ -1524,7 +1524,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             {isCapacitorNative() && (
               <div className="mt-3 p-3 rounded-xl bg-sky-50 border border-sky-200 text-xs text-[#0B4F6C] leading-relaxed">
                 {lang === 'ar'
-                  ? 'سيتم فتح متصفح Chrome لحظة لتأكيد حسابك في Google ثم إعادتك تلقائياً إلى تطبيق FRESHLY.'
+                  ? 'سيتم فتح متصفح Chrome لحظة لتأكيد حسابك في Google ثم إعادتك تلقائياً إلى تطبيق سيليانو.'
                   : 'Chrome will open briefly to verify your Google account and return you automatically to FRESHLY.'}
               </div>
             )}
@@ -1639,7 +1639,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>FRESHLY · Premier Beveridge Co Menu</title>
+    <title>Celiano · Coffee & Drinks Menu</title>
     <script>
       (function () {
         var targetBase = "${cleanTarget}";
@@ -1665,7 +1665,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   </head>
   <body>
     <div class="card">
-      <h1>FRESHLY</h1>
+      <h1>Celiano</h1>
       <p>جاري تحويلك الآن إلى المنيو المباشر...<br />Opening live menu...</p>
       <a id="go" href="${cleanTarget}">فتح المنيو الآن · Open Menu</a>
     </div>
@@ -1726,7 +1726,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
     const lanUrlForFooter =
       lanHubInfo?.primaryLanUrl || lanServerUrl || (typeof window !== 'undefined' ? window.location.origin : '');
-    const titleText = (settingsDraft.qrTitle || settingsDraft.cafeName || 'FRESHLY · Premier Beveridge Co').slice(0, 48);
+    const titleText = (settingsDraft.qrTitle || settingsDraft.cafeName || 'Celiano · Coffee & Drinks').slice(0, 48);
     const subtitleText = (
       settingsDraft.qrSubtitle ||
       (qrNetworkTarget === 'lan'
@@ -7740,7 +7740,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   onChange={(e) =>
                     setSettingsDraft({ ...settingsDraft, gatewayMerchantLabel: e.target.value })
                   }
-                  placeholder="FRESHLY · Premier Beveridge Co"
+                  placeholder="Celiano · Coffee & Drinks"
                   className="w-full min-h-[40px] px-3 rounded-xl border border-sky-200 bg-white text-sm"
                 />
               </div>
@@ -8157,8 +8157,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               </p>
               <p className="leading-relaxed">
                 {lang === 'ar'
-                  ? '3) تثبيت تطبيق الإدارة على الآيفون (iOS): افتح رابط /admin-app في متصفح Safari ثم اضغط مشاركة ← إضافة إلى الشاشة الرئيسية لتثبيت أيقونة FRESHLY Admin المستقلة.'
-                  : '3) iPhone (iOS) Admin App: Open /admin-app in Safari, tap Share → Add to Home Screen to install the standalone FRESHLY Admin app.'}
+                  ? '3) تثبيت تطبيق الإدارة على الآيفون (iOS): افتح رابط /admin-app في متصفح Safari ثم اضغط مشاركة ← إضافة إلى الشاشة الرئيسية لتثبيت أيقونة Celiano Admin المستقلة.'
+                  : '3) iPhone (iOS) Admin App: Open /admin-app in Safari, tap Share → Add to Home Screen to install the standalone Celiano Admin app.'}
               </p>
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <a

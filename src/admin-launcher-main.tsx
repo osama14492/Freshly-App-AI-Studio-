@@ -83,15 +83,15 @@ function AdminAppLauncher() {
         <div className="flex flex-col items-center text-center space-y-3">
           <img
             src="/icons/admin-180x180.png"
-            alt="FRESHLY Admin"
+            alt="Celiano Admin"
             width={92}
             height={92}
             className="rounded-2xl shadow-lg border border-[#F7D774]/40"
           />
           <div>
-            <h1 className="font-pacifico text-3xl text-[#F7D774]">FRESHLY</h1>
+            <h1 className="font-pacifico text-3xl text-[#F7D774]">Celiano</h1>
             <p className="text-sm font-bold tracking-wider text-white/95 mt-0.5">
-              FRESHLY Admin
+              Celiano Admin
             </p>
             <p className="text-xs text-sky-100/80 mt-2 leading-relaxed max-w-xs mx-auto">
               {isAr
@@ -114,8 +114,8 @@ function AdminAppLauncher() {
             <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
             <span>
               {isAr
-                ? 'التطبيق مثبّت بالفعل على الشاشة الرئيسية كـ FRESHLY Admin.'
-                : 'Already installed on your home screen as FRESHLY Admin.'}
+                ? 'التطبيق مثبّت بالفعل على الشاشة الرئيسية كـ Celiano Admin.'
+                : 'Already installed on your home screen as Celiano Admin.'}
             </span>
           </div>
         ) : deferredPrompt ? (
@@ -125,7 +125,7 @@ function AdminAppLauncher() {
             className="w-full min-h-[46px] px-4 rounded-xl bg-white/10 hover:bg-white/15 border border-white/20 text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors"
           >
             <Download className="w-4 h-4 text-[#F7D774]" />
-            <span>{isAr ? 'تثبيت FRESHLY Admin على الجهاز' : 'Install FRESHLY Admin'}</span>
+            <span>{isAr ? 'تثبيت Celiano Admin على الجهاز' : 'Install Celiano Admin'}</span>
           </button>
         ) : (
           <div className="rounded-2xl bg-[#042433]/80 border border-white/10 p-4 space-y-2.5 text-start">
@@ -134,8 +134,8 @@ function AdminAppLauncher() {
               <span>
                 {isIOS
                   ? isAr
-                    ? 'تثبيت أيقونة FRESHLY Admin على iPhone'
-                    : 'Add FRESHLY Admin to iPhone Home Screen'
+                    ? 'تثبيت أيقونة Celiano Admin على iPhone'
+                    : 'Add Celiano Admin to iPhone Home Screen'
                   : isAr
                     ? 'تثبيت تطبيق الإدارة على الشاشة الرئيسية'
                     : 'Install Admin App on Home Screen'}
@@ -145,8 +145,8 @@ function AdminAppLauncher() {
               <li>
                 {isIOS
                   ? isAr
-                    ? 'ابقَ في هذه الصفحة داخل Safari (بدون إعادة توجيه) حتى يقرأ المتصفح بيانات FRESHLY Admin.'
-                    : 'Stay on this page in Safari so iOS loads the FRESHLY Admin title and icon.'
+                    ? 'ابقَ في هذه الصفحة داخل Safari (بدون إعادة توجيه) حتى يقرأ المتصفح بيانات Celiano Admin.'
+                    : 'Stay on this page in Safari so iOS loads the Celiano Admin title and icon.'
                   : isAr
                     ? 'افتح قائمة المتصفح (⋮) ثم اختر "تثبيت التطبيق" أو "إضافة إلى الشاشة الرئيسية".'
                     : 'Open the browser menu (⋮) and choose "Install app" or "Add to Home screen".'}

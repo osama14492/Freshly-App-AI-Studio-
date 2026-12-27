@@ -82,7 +82,7 @@ export const CoastalLogo: React.FC<CoastalLogoProps> = ({
     return (
       <img
         src={resolveAssetUrl(logoUrl)}
-        alt="FRESHLY · Premier Beveridge Co Logo"
+        alt="Celiano · Coffee & Drinks Logo"
         width={size}
         height={size}
         referrerPolicy="no-referrer"
@@ -139,7 +139,7 @@ export const CoastalLogo: React.FC<CoastalLogoProps> = ({
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       className={className}
-      aria-label="Freshly Premier Beveridge Co Logo"
+      aria-label="Celiano · Coffee & Drinks Logo"
     >
       <defs>
         <linearGradient id={gradId} x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">

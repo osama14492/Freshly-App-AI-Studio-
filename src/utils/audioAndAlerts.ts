@@ -477,8 +477,8 @@ export interface PromoAdSoundMeta {
 export const PROMO_AD_SOUNDS: PromoAdSoundMeta[] = [
   {
     id: 'freshly_groove',
-    labelAr: 'نغمة فريشلي المبهجة (الافتراضية)',
-    labelEn: 'FRESHLY Cafe Groove (Default)',
+    labelAr: 'نغمة سيليانو المبهجة (الافتراضية)',
+    labelEn: 'Celiano Cafe Groove (Default)',
     descAr: 'لحن ترحيبي دافئ ومشرق يفتح الشهية للمشروبات الطازجة',
     descEn: 'Warm, uplifting cafe marimba melody for fresh drinks',
     notes: [523.25, 659.25, 783.99, 987.77, 880.0, 783.99, 659.25, 587.33],

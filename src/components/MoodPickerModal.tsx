@@ -53,7 +53,7 @@ const UI_COPY: Record<
 > = {
   en: {
     bestSellersTab: 'Best Sellers',
-    bestSellersSubtitle: 'Most loved FRESHLY drinks right now',
+    bestSellersSubtitle: 'Most loved Celiano drinks right now',
     addToOrder: 'Add to Order',
     viewCategory: 'View Category',
     dontShowAgain: "Don't show again this session",
@@ -64,7 +64,7 @@ const UI_COPY: Record<
   },
   ar: {
     bestSellersTab: 'الأكثر مبيعاً',
-    bestSellersSubtitle: 'أكثر مشروبات فريشلي طلباً اليوم',
+    bestSellersSubtitle: 'أكثر مشروبات سيليانو طلباً اليوم',
     addToOrder: 'أضف للطلب',
     viewCategory: 'عرض القسم',
     dontShowAgain: 'لا تُظهر هذه النافذة مجدداً في هذه الجلسة',
@@ -75,7 +75,7 @@ const UI_COPY: Record<
   },
   fr: {
     bestSellersTab: 'Meilleures Ventes',
-    bestSellersSubtitle: 'Les boissons FRESHLY les plus commandées',
+    bestSellersSubtitle: 'Les boissons Celiano les plus commandées',
     addToOrder: 'Ajouter',
     viewCategory: 'Voir la catégorie',
     dontShowAgain: 'Ne plus afficher pour cette session',
@@ -86,7 +86,7 @@ const UI_COPY: Record<
   },
   de: {
     bestSellersTab: 'Bestseller',
-    bestSellersSubtitle: 'Die beliebtesten FRESHLY-Drinks',
+    bestSellersSubtitle: 'Die beliebtesten Celiano-Drinks',
     addToOrder: 'Hinzufügen',
     viewCategory: 'Kategorie ansehen',
     dontShowAgain: 'In dieser Sitzung nicht mehr zeigen',
@@ -97,7 +97,7 @@ const UI_COPY: Record<
   },
   ru: {
     bestSellersTab: 'Хиты продаж',
-    bestSellersSubtitle: 'Самые популярные напитки FRESHLY',
+    bestSellersSubtitle: 'Самые популярные напитки Celiano',
     addToOrder: 'В заказ',
     viewCategory: 'Открыть раздел',
     dontShowAgain: 'Не показывать снова в этой сессии',

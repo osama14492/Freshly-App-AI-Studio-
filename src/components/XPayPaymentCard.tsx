@@ -96,7 +96,7 @@ export const XPayPaymentCard: React.FC<XPayPaymentCardProps> = ({
           >
             <img
               src={FRESHLY_PAY_QR_PATH}
-              alt="FRESHLY Pay QR Code (XPay)"
+              alt="Celiano Pay QR Code (XPay)"
               className="w-full h-auto max-h-[340px] object-contain block"
               loading="eager"
             />
