@@ -436,7 +436,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     reportDaily: 'يومي',
     reportWeekly: 'أسبوعي',
     reportMonthly: 'شهري',
-    reportCustom: 'مخصص (من - إلى)',
+    reportCustom: 'مخصص',
     reportFrom: 'من تاريخ',
     reportTo: 'إلى تاريخ',
     saveReport: 'حفظ التقرير',

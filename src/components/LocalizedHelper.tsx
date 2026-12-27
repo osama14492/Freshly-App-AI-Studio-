@@ -59,6 +59,27 @@ export function getItemName(item: MenuItem, lang: Language): string {
   }
 }
 
+export function formatBrandDisplay(raw?: string | null, fallback = 'Celiano'): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return fallback;
+  return trimmed
+    .replace(/FRESHLY\s*[·•\-–—]?\s*PREMIER\s+BEVER(?:I|A)DGE\s+CO\.?/gi, 'Celiano')
+    .replace(/FRESHLY\s+MENU/gi, 'CELIANO MENU')
+    .replace(/FRESHLY/gi, 'Celiano')
+    .replace(/فريشلي/g, 'سيليانو')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+export function stripCategoryPrefix(name: string): string {
+  const trimmed = (name || '').trim();
+  const idx = trimmed.indexOf(':');
+  if (idx > 0 && idx < 28 && idx < trimmed.length - 2) {
+    return trimmed.slice(idx + 1).trim();
+  }
+  return trimmed;
+}
+
 export function getItemDesc(item: MenuItem, lang: Language): string {
   switch (lang) {
     case 'ar':

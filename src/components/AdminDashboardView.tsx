@@ -97,6 +97,7 @@ import { TRANSLATIONS } from '../i18n/translations';
 import { convertAmount, formatMoney, getAllCurrencyEquivalents } from '../utils/currency';
 import { CoastalLogo, LOGO_PALETTES } from './CoastalLogo';
 import {
+  formatBrandDisplay,
   getCategoryName,
   getDealTitle,
   getItemName,
@@ -233,8 +234,8 @@ jobs:
           cp public/pwa-maskable-512x512.png assets/icon-foreground.png
           cp public/pwa-512x512.png assets/splash.png
           cp public/pwa-512x512.png assets/splash-dark.png
-          node -e "import('sharp').catch(()=>import('./node_modules/@capacitor/assets/node_modules/sharp/lib/index.js')).then(({default:s})=>s({create:{width:1024,height:1024,channels:4,background:'#042433'}}).png().toFile('assets/icon-background.png'))"
-          npx capacitor-assets generate --android --iconBackgroundColor '#042433' --splashBackgroundColor '#06283D'
+          node -e "import('sharp').catch(()=>import('./node_modules/@capacitor/assets/node_modules/sharp/lib/index.js')).then(({default:s})=>s({create:{width:1024,height:1024,channels:4,background:'#FFFFFF'}}).png().toFile('assets/icon-background.png'))"
+          npx capacitor-assets generate --android --iconBackgroundColor '#FFFFFF' --splashBackgroundColor '#FFFFFF'
           npx cap sync android
           node --input-type=commonjs -e '
             const fs = require("fs");
@@ -1116,8 +1117,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const handleDownloadApkBundle = () => {
     const apkConfig = {
       packageId: 'com.freshly.beveridge',
-      appName: 'FRESHLY',
-      fullBrandName: 'FRESHLY · Premier Beveridge Co',
+      appName: 'Celiano',
+      fullBrandName: 'Celiano · Coffee & Drinks',
       webDir: 'dist',
       bundledAllInOne: true,
       updatableInPlace: true,
@@ -1587,8 +1588,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             {isCapacitorNative() && (
               <div className="mt-3 p-3 rounded-xl bg-sky-50 border border-sky-200 text-xs text-[#0B4F6C] leading-relaxed">
                 {lang === 'ar'
-                  ? 'سيتم فتح متصفح Chrome لحظة لتأكيد حسابك في Google ثم إعادتك تلقائياً إلى تطبيق FRESHLY.'
-                  : 'Chrome will open briefly to verify your Google account and return you automatically to FRESHLY.'}
+                  ? 'سيتم فتح متصفح Chrome لحظة لتأكيد حسابك في Google ثم إعادتك تلقائياً إلى تطبيق Celiano.'
+                  : 'Chrome will open briefly to verify your Google account and return you automatically to Celiano.'}
               </div>
             )}
             {authError && (
@@ -1702,7 +1703,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>FRESHLY · Premier Beveridge Co Menu</title>
+    <title>Celiano · Coffee &amp; Drinks Menu</title>
     <script>
       (function () {
         var targetBase = "${cleanTarget}";
@@ -1728,7 +1729,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   </head>
   <body>
     <div class="card">
-      <h1>FRESHLY</h1>
+      <h1>Celiano</h1>
       <p>جاري تحويلك الآن إلى المنيو المباشر...<br />Opening live menu...</p>
       <a id="go" href="${cleanTarget}">فتح المنيو الآن · Open Menu</a>
     </div>
@@ -1789,7 +1790,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
     const lanUrlForFooter =
       lanHubInfo?.primaryLanUrl || lanServerUrl || (typeof window !== 'undefined' ? window.location.origin : '');
-    const titleText = (settingsDraft.qrTitle || settingsDraft.cafeName || 'FRESHLY · Premier Beveridge Co').slice(0, 48);
+    const titleText = formatBrandDisplay(settingsDraft.qrTitle || settingsDraft.cafeName, 'CELIANO MENU').slice(0, 48);
     const subtitleText = (
       settingsDraft.qrSubtitle ||
       (qrNetworkTarget === 'lan'
@@ -4297,7 +4298,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               <div className="flex items-center gap-3 min-w-0">
                 <CoastalLogo palette={settings.logoPalette} logoUrl={settings.logoUrl} size={40} />
                 <div className="min-w-0">
-                  <h3 className="text-base font-bold text-[#05384C] truncate">{settings.cafeName}</h3>
+                  <h3 className="text-base font-bold text-[#05384C] truncate">{formatBrandDisplay(settings.cafeName)}</h3>
                   <div className="text-xs text-slate-500 truncate">
                     {t.tabAnalytics} · {reportBounds.label}
                   </div>
@@ -4314,8 +4315,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 <div className="text-[11px] text-slate-500 flex flex-wrap items-center sm:justify-end gap-1.5">
                   <span>{reportCurrencyMode === 'egp' ? t.convertAllToEgp : t.keepOriginalCurrencies}</span>
                   <span>·</span>
-                  <span dir="ltr" className="whitespace-nowrap">
-                    {new Date().toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-US')}
+                  <span dir="ltr" className="whitespace-nowrap font-mono-tabular">
+                    {new Date().toLocaleString('en-GB', { hour12: true })}
                   </span>
                 </div>
                 <div className="inline-block px-2 py-0.5 rounded-md bg-sky-50 border border-sky-200 text-[#0B4F6C] font-semibold text-[11px]">
@@ -5139,7 +5140,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   />
                 </div>
                 <div className="text-base font-extrabold" style={{ color: activeTheme.primaryHex }}>
-                  {settingsDraft.qrTitle?.trim() || settingsDraft.cafeName}
+                  {formatBrandDisplay(settingsDraft.qrTitle?.trim() || settingsDraft.cafeName, 'CELIANO MENU')}
                 </div>
                 <div className="text-xs text-slate-500">
                   {settingsDraft.qrSubtitle?.trim() ||
@@ -5158,7 +5159,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 <div className="text-[11px] font-extrabold uppercase tracking-wide" style={{ color: activeTheme.accentHex }}>
                   {settingsDraft.qrHeadline?.trim() || t.qrDefaultHeadline}
                 </div>
-                <div className="text-[11px] font-mono-tabular text-slate-500 break-all" dir="ltr">
+                <div className="text-[10px] font-mono-tabular text-slate-500 break-all leading-relaxed" dir="ltr">
                   {qrNetworkTarget === 'lan' ? activeQrUrl : settingsDraft.qrFooterText?.trim() || activeQrUrl}
                 </div>
               </div>
@@ -8145,7 +8146,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   onChange={(e) =>
                     setSettingsDraft({ ...settingsDraft, gatewayMerchantLabel: e.target.value })
                   }
-                  placeholder="FRESHLY · Premier Beveridge Co"
+                  placeholder="Celiano · Coffee & Drinks"
                   className="w-full min-h-[40px] px-3 rounded-xl border border-sky-200 bg-white text-sm"
                 />
               </div>
@@ -8562,8 +8563,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               </p>
               <p className="leading-relaxed">
                 {lang === 'ar'
-                  ? '3) تثبيت تطبيق الإدارة على الآيفون (iOS): افتح رابط /admin-app في متصفح Safari ثم اضغط مشاركة ← إضافة إلى الشاشة الرئيسية لتثبيت أيقونة FRESHLY Admin المستقلة.'
-                  : '3) iPhone (iOS) Admin App: Open /admin-app in Safari, tap Share → Add to Home Screen to install the standalone FRESHLY Admin app.'}
+                  ? '3) تثبيت تطبيق الإدارة على الآيفون (iOS): افتح رابط /admin-app في متصفح Safari ثم اضغط مشاركة ← إضافة إلى الشاشة الرئيسية لتثبيت أيقونة Celiano Admin المستقلة.'
+                  : '3) iPhone (iOS) Admin App: Open /admin-app in Safari, tap Share → Add to Home Screen to install the standalone Celiano Admin app.'}
               </p>
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <a
@@ -8929,7 +8930,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               const totalSalesEgp = previewShift.totalConvertedEgp || 0;
               const heldCount = heldOrders.length;
               const waLines = [
-                `${settings.cafeName} — Z-Report`,
+                `${formatBrandDisplay(settings.cafeName)} — Z-Report`,
                 `Shift: ${previewShift.shiftNumber} (${previewShift.status.toUpperCase()})`,
                 `Cash / الكاش: ${cashTotal.toFixed(2)} EGP`,
                 `Card / الفيزا: ${cardTotal.toFixed(2)} EGP`,
@@ -8948,33 +8949,33 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   <div className="flex flex-wrap items-center justify-between gap-4 border-b border-sky-100 pb-4">
                     <div className="flex items-center gap-3">
                       <CoastalLogo palette={settings.logoPalette} logoUrl={settings.logoUrl} size={42} />
-                      <div>
-                        <h3 className="text-base font-bold text-[#06283D]">
-                          {settings.cafeName} · {previewShift.shiftNumber}
+                      <div className="min-w-0">
+                        <h3 className="text-base font-bold text-[#05384C] leading-snug">
+                          {formatBrandDisplay(settings.cafeName)} · <span dir="ltr" className="font-mono-tabular whitespace-nowrap">{previewShift.shiftNumber}</span>
                         </h3>
                         <div className="text-xs text-slate-500">
-                          Z-Report ({previewShift.status.toUpperCase()}) · Opened by {previewShift.openedBy}
-                          {previewShift.closedBy ? ` · Closed by ${previewShift.closedBy}` : ''}
+                          Z-Report ({previewShift.status.toUpperCase()}) · <span dir="ltr" className="inline-block">{previewShift.openedBy}</span>
+                          {previewShift.closedBy ? <> · <span dir="ltr" className="inline-block">{previewShift.closedBy}</span></> : ''}
                         </div>
                       </div>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2 no-print">
+                    <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto no-print">
                       <button
                         type="button"
                         onClick={() => handlePrintShiftZReport(previewShift)}
-                        className="min-h-[38px] px-4 rounded-xl bg-[#05384C] text-[#F7D774] text-xs font-extrabold flex items-center gap-1.5 hover:brightness-110 cursor-pointer"
+                        className="min-h-[40px] px-3.5 rounded-xl bg-[#05384C] text-[#F7D774] text-xs font-extrabold flex items-center justify-center gap-1.5 hover:brightness-110 cursor-pointer whitespace-nowrap"
                       >
-                        <Printer className="w-3.5 h-3.5" />
-                        <span>{t.printZReport}</span>
+                        <Printer className="w-3.5 h-3.5 shrink-0" />
+                        <span>{lang === 'ar' ? 'طباعة التقرير' : 'Print Z-Report'}</span>
                       </button>
                       <a
                         href={whatsappShareHref}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="min-h-[38px] px-4 rounded-xl bg-emerald-600 text-white text-xs font-extrabold flex items-center gap-1.5 hover:bg-emerald-700"
+                        className="min-h-[40px] px-3.5 rounded-xl bg-emerald-600 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 hover:bg-emerald-700 whitespace-nowrap"
                       >
-                        <Share2 className="w-3.5 h-3.5" />
-                        <span>{lang === 'ar' ? 'مشاركة واتساب' : 'Share on WhatsApp'}</span>
+                        <Share2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>{lang === 'ar' ? 'مشاركة واتساب' : 'WhatsApp'}</span>
                       </a>
                     </div>
                   </div>

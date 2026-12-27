@@ -62,8 +62,8 @@ jobs:
           cp public/icons/admin-maskable-512x512.png assets/icon-foreground.png
           cp public/icons/admin-512x512.png assets/splash.png
           cp public/icons/admin-512x512.png assets/splash-dark.png
-          node -e "import('sharp').catch(()=>import('./node_modules/@capacitor/assets/node_modules/sharp/lib/index.js')).then(({default:s})=>s({create:{width:1024,height:1024,channels:4,background:'#042433'}}).png().toFile('assets/icon-background.png'))"
-          npx capacitor-assets generate --android --iconBackgroundColor '#042433' --splashBackgroundColor '#06283D'
+          node -e "import('sharp').catch(()=>import('./node_modules/@capacitor/assets/node_modules/sharp/lib/index.js')).then(({default:s})=>s({create:{width:1024,height:1024,channels:4,background:'#FFFFFF'}}).png().toFile('assets/icon-background.png'))"
+          npx capacitor-assets generate --android --iconBackgroundColor '#FFFFFF' --splashBackgroundColor '#FFFFFF'
           npx cap sync android
           node --input-type=commonjs -e '
             const fs = require("fs");

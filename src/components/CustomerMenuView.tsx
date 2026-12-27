@@ -1123,7 +1123,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                             style={{ backgroundColor: theme.accentLightHex }}
                           >
                             <Sparkles className="w-3.5 h-3.5" />
-                            <span>{lang === 'ar' ? 'عرض فريشلي المميز' : 'FRESHLY Spotlight'}</span>
+                            <span>{lang === 'ar' ? 'عرض سيليانو المميز' : 'Celiano Spotlight'}</span>
                           </span>
                           {promoAd.autoDate && (
                             <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-semibold text-white/85">
@@ -1236,10 +1236,10 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                                 WebkitTextFillColor: 'transparent',
                               }}
                             >
-                              FRESHLY
+                              Celiano
                             </div>
                             <div className={`text-[10px] font-bold tracking-[0.16em] uppercase ${theme.accentTextClass}`}>
-                              Premier Beveridge Co
+                              Coffee &amp; Drinks
                             </div>
                           </div>
                         </div>
@@ -2448,7 +2448,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                 />
               </div>
               <div className="text-base font-bold" style={{ color: theme.primaryHex }}>
-                {settings.qrTitle?.trim() || settings.cafeName}
+                {(settings.qrTitle?.trim() || settings.cafeName || 'CELIANO MENU').replace(/FRESHLY\s+MENU/gi, 'CELIANO MENU').replace(/FRESHLY\s*[·•\-–—]?\s*PREMIER\s+BEVER(?:I|A)DGE\s+CO\.?/gi, 'Celiano').replace(/FRESHLY/gi, 'Celiano')}
               </div>
               <p className="text-xs text-slate-600">{settings.qrSubtitle?.trim() || t.singleQrSub}</p>
               <div className={`inline-flex p-4 rounded-2xl ${theme.surfaceSoftBgClass} border ${theme.surfaceBorderClass}`}>
@@ -2482,7 +2482,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
               <div className="min-w-0 flex flex-col gap-0.5">
                 <div className="flex items-center gap-2 text-xs sm:text-sm font-extrabold">
                   <Sparkles className={`w-4 h-4 shrink-0 ${theme.accentTextClass}`} />
-                  <span className="truncate">{lang === 'ar' ? 'عرض فريشلي المميز' : 'FRESHLY Spotlight'}</span>
+                  <span className="truncate">{lang === 'ar' ? 'عرض سيليانو المميز' : 'Celiano Spotlight'}</span>
                 </div>
                 {promoAd.autoDate && (
                   <div className={`text-[11px] font-semibold flex items-center gap-1.5 ${theme.accentTextClass} opacity-95`}>

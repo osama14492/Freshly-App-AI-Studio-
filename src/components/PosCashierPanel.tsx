@@ -41,7 +41,7 @@ import {
 import { TRANSLATIONS } from '../i18n/translations';
 import { CATEGORY_THUMBNAILS, YACHT_HERO_IMAGE_PATH } from '../data/seedData';
 import { formatMoney, getAllCurrencyEquivalents, getItemPriceInCurrency } from '../utils/currency';
-import { getCategoryName, getItemName, resolveAssetUrl } from './LocalizedHelper';
+import { getCategoryName, getItemName, resolveAssetUrl, stripCategoryPrefix } from './LocalizedHelper';
 import { CoastalLogo } from './CoastalLogo';
 import { sortCategoriesByPriority } from '../utils/menuExperienceConfig';
 import { getAppTheme } from '../constants/themes';
@@ -773,37 +773,39 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
           )}
 
           {/* Product Grid — clean unobstructed square thumbnails with readable name & price below */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-2.5 max-h-[545px] overflow-y-auto pe-0.5">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-2.5 content-start auto-rows-max lg:max-h-[600px] lg:overflow-y-auto pe-0.5">
             {fallbackOffers.map((item) => {
               const price = getEffectiveUnitPrice(item);
               const inCart = cart.find((l) => l.item.id === item.id);
+              const fullName = getItemName(item, lang);
+              const cleanName = stripCategoryPrefix(fullName);
               return (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => addItemToCart(item)}
-                  className={`group relative rounded-2xl overflow-hidden bg-white border-2 transition-all flex flex-col text-start shadow-xs hover:shadow-md cursor-pointer p-1.5 ${
+                  className={`group relative rounded-2xl overflow-hidden bg-white border-2 transition-all flex flex-col text-start shadow-xs hover:shadow-md cursor-pointer p-1.5 h-full ${
                     inCart ? theme.catActiveCardClass : 'border-slate-200 hover:border-[#05384C]/50'
                   }`}
                 >
-                  <div className="aspect-square w-full rounded-xl bg-slate-50 overflow-hidden relative border border-slate-100">
+                  <div className="relative w-full aspect-square shrink-0 rounded-xl bg-slate-100 overflow-hidden border border-slate-100">
                     <img
                       src={resolveAssetUrl(item.imageUrl)}
-                      alt={getItemName(item, lang)}
+                      alt={cleanName}
                       loading="lazy"
-                      className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-200"
+                      className="absolute inset-0 w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-200"
                     />
                     {inCart && (
-                      <span className="absolute top-1.5 end-1.5 min-w-[24px] h-6 px-1.5 rounded-full bg-[#D91B23] text-white text-xs font-extrabold flex items-center justify-center shadow ring-2 ring-white">
+                      <span className="absolute top-1.5 end-1.5 z-10 min-w-[24px] h-6 px-1.5 rounded-full bg-[#D91B23] text-white text-xs font-extrabold flex items-center justify-center shadow ring-2 ring-white">
                         {inCart.qty}
                       </span>
                     )}
                   </div>
-                  <div className="pt-2 pb-1 px-1 flex flex-col gap-0.5 flex-1 justify-between">
-                    <div className="text-[11px] sm:text-xs font-extrabold text-[#05384C] leading-snug line-clamp-2">
-                      {getItemName(item, lang)}
+                  <div className="pt-2 pb-1 px-1 flex flex-col gap-1 justify-between flex-1 w-full min-w-0">
+                    <div className="text-[12px] font-extrabold text-[#05384C] leading-snug line-clamp-2 break-words">
+                      {cleanName}
                     </div>
-                    <div className="text-xs font-extrabold tabular-nums text-[#9A6B00] pt-0.5">
+                    <div dir="ltr" className="text-xs font-extrabold tabular-nums text-[#9A6B00] pt-0.5 whitespace-nowrap self-start">
                       {formatMoney(price, currency, lang)}
                     </div>
                   </div>
