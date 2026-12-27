@@ -1116,7 +1116,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                               Celiano
                             </div>
                             <div className={`text-[10px] font-bold tracking-[0.16em] uppercase ${theme.accentTextClass}`}>
-                              Premier Beveridge Co
+                              COFFEE & DRINKS
                             </div>
                           </div>
                         </div>

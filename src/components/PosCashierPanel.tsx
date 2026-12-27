@@ -482,7 +482,7 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
                 className="text-[10px] font-bold tracking-[0.14em] uppercase"
                 style={{ color: theme.accentLightHex }}
               >
-                Premier Beveridge Co
+                COFFEE & DRINKS
               </div>
             </div>
           </div>

@@ -5335,7 +5335,7 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
                   Celiano
                 </div>
                 <div className={`text-[8.5px] sm:text-[9.5px] font-bold tracking-[0.08em] ${activeTheme.accentTextClass} opacity-90 uppercase whitespace-nowrap`}>
-                  Premier Beveridge Co
+                  COFFEE & DRINKS
                 </div>
               </div>
             </button>
