@@ -54,7 +54,7 @@ export const MENU_EXPERIENCE_STORAGE_KEY = 'freshly_menu_experience_v1';
 export const MOOD_PICKER_DISMISS_KEY = 'freshly_mood_picker_dismissed_v1';
 
 /**
- * Mandatory category display order requested for FRESHLY:
+ * Mandatory category display order requested for Celiano:
  * 1) Hot Drinks
  * 2) Iced Coffee
  * 3) Milkshakes
@@ -182,8 +182,8 @@ export const DEFAULT_MENU_EXPERIENCE: MenuExperienceConfig = {
     textColor: '#FFFFFF',
     messages: [
       {
-        en: 'Freshly brewed Hot Drinks, Iced Coffee & creamy Milkshakes made to order.',
-        ar: 'مشروبات ساخنة طازجة، آيس كوفي مثلج، وميلك شيك كريمي يُحضّر فور طلبك.',
+        en: 'Celiano Hot Drinks, Iced Coffee & creamy Milkshakes made to order.',
+        ar: 'مشروبات ساخنة طازجة من سيليانو، آيس كوفي مثلج، وميلك شيك كريمي يُحضّر فور طلبك.',
         fr: 'Boissons chaudes, cafés glacés et milkshakes préparés à la commande.',
         de: 'Frisch zubereitete Heißgetränke, Eiskaffee & cremige Milchshakes.',
         ru: 'Горячие напитки, айс кофе и нежные милкшейки готовятся специально для вас.',

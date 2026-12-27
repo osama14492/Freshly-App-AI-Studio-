@@ -24,7 +24,7 @@ export function resolveAssetUrl(url?: string): string {
     }
   }
   if (resolved.includes('/freshly-images/') && !resolved.includes('?')) {
-    resolved = `${resolved}?v=20261224n`;
+    resolved = `${resolved}?v=20261227c`;
   }
   return resolved;
 }

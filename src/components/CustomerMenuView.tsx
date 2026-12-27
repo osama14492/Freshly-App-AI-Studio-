@@ -16,6 +16,7 @@ import {
   Plus,
   QrCode,
   Receipt,
+  RotateCcw,
   Search,
   ShieldCheck,
   ShoppingBag,
@@ -65,7 +66,6 @@ import { getCustomerMenuQrUrl } from '../utils/capacitorBridge';
 import { startPromoAdAudio, stopPromoAdAudio } from '../utils/audioAndAlerts';
 import {
   DEFAULT_MENU_EXPERIENCE,
-  MOOD_PICKER_DISMISS_KEY,
   MarqueeBannerItem,
   MenuExperienceConfig,
   sortCategoriesByPriority,
@@ -73,7 +73,7 @@ import {
 import { MenuBannerAndTicker } from './MenuBannerAndTicker';
 import { MoodPickerModal } from './MoodPickerModal';
 import { OrderTrackingDrawer } from './OrderTrackingDrawer';
-import { XPayPaymentCard } from './XPayPaymentCard';
+import { XPayPaymentCard, getXPayPendingLabel } from './XPayPaymentCard';
 
 export type CustomerSubView = 'menu' | 'offers' | 'tracker' | 'support';
 
@@ -188,10 +188,8 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
   const [customerAlias, setCustomerAlias] = useState('');
   const [orderNotes, setOrderNotes] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
-  const [visaSubMode, setVisaSubMode] = useState<'nfc_at_table' | 'online_gateway'>(
-    settings.visaOnlineEnabled ? 'online_gateway' : 'nfc_at_table'
-  );
-  const [cardLast4, setCardLast4] = useState('4242');
+  const [visaSubMode] = useState<'nfc_at_table' | 'online_gateway'>('nfc_at_table');
+  const [cardLast4] = useState('');
   const [promoInput, setPromoInput] = useState('');
   const [appliedDeal, setAppliedDeal] = useState<ExclusiveDeal | null>(null);
   const [promoFeedback, setPromoFeedback] = useState<{ ok: boolean; text: string } | null>(null);
@@ -206,6 +204,24 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [moodModalOpen, setMoodModalOpen] = useState(false);
   const [trackDrawerOpen, setTrackDrawerOpen] = useState(false);
+  const [justPlacedBanner, setJustPlacedBanner] = useState(false);
+  const [lastSavedOrder, setLastSavedOrder] = useState<{
+    items: Array<{ itemId: string; name: string; qty: number }>;
+    tableNumber: string;
+    total: number;
+    currency: Currency;
+    placedAt: string;
+  } | null>(() => {
+    try {
+      if (typeof window === 'undefined' || !window.localStorage) return null;
+      const raw = window.localStorage.getItem('celiano_last_order');
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed?.items) && parsed.items.length > 0 ? parsed : null;
+    } catch {
+      return null;
+    }
+  });
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const heroTrackRef = useRef<HTMLDivElement | null>(null);
@@ -329,24 +345,6 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
   useEffect(() => {
     if (openTrackSignal > 0) setTrackDrawerOpen(true);
   }, [openTrackSignal]);
-
-  // Auto-open Smart Mood & Best-Seller Picker once per session unless dismissed
-  useEffect(() => {
-    if (!effectiveMenuExp.moodPicker.enabled || items.length === 0) return undefined;
-    try {
-      if (window.sessionStorage?.getItem(MOOD_PICKER_DISMISS_KEY) === '1') {
-        return undefined;
-      }
-    } catch {
-      // Ignore storage denial
-    }
-    const timer = window.setTimeout(() => {
-      setMoodModalOpen(true);
-    }, 650);
-    return () => window.clearTimeout(timer);
-    // Only evaluate once after menu items load
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items.length > 0, effectiveMenuExp.moodPicker.enabled]);
 
   useEffect(() => {
     if (closeModalSignal > 0) {
@@ -594,13 +592,32 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
         paymentMethod,
         discountPercent: appliedDeal ? appliedDeal.discountPercent : 0,
         promoCode: appliedDeal ? appliedDeal.promoCode : '',
+        visaSubMode: undefined,
         idempotencyKey,
       });
       if (created) {
+        const snapshot = {
+          items: cart.map((entry) => ({
+            itemId: entry.item.id,
+            name: getItemName(entry.item, lang),
+            qty: entry.qty,
+          })),
+          tableNumber: cleanRoom,
+          total: created.totalAmount,
+          currency: created.currency,
+          placedAt: new Date().toISOString(),
+        };
+        setLastSavedOrder(snapshot);
+        try {
+          window.localStorage?.setItem('celiano_last_order', JSON.stringify(snapshot));
+        } catch {
+          // Ignore storage quota errors
+        }
         checkoutAttemptIdRef.current = null;
         setCart([]);
         setOrderNotes('');
         setCartOpen(false);
+        setJustPlacedBanner(true);
         setTrackDrawerOpen(true);
       }
     } catch (err) {
@@ -698,9 +715,24 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
               </div>
             )}
 
-            {opts?.badge && item.available && (
-              <span className="absolute top-1.5 start-1.5 px-1.5 py-0.5 rounded-md bg-[#D91B23] text-white text-[9px] font-extrabold shadow-xs">
-                {opts.badge}
+            {(opts?.badge || (item.featured && !opts?.compact)) && item.available && (
+              <span
+                className={`absolute top-1.5 start-1.5 px-1.5 py-0.5 rounded-md text-[9px] font-extrabold shadow-xs ${
+                  opts?.badge
+                    ? 'bg-[#D91B23] text-white'
+                    : 'bg-[#05384C]/90 text-[#FCE588]'
+                }`}
+              >
+                {opts?.badge ||
+                  (lang === 'ar'
+                    ? 'الأكثر طلبًا'
+                    : lang === 'fr'
+                      ? 'Populaire'
+                      : lang === 'de'
+                        ? 'Beliebt'
+                        : lang === 'ru'
+                          ? 'Хит'
+                          : 'Most Popular')}
               </span>
             )}
 
@@ -906,7 +938,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
               )}
             </div>
           ) : (
-            <div className="flex items-center justify-between gap-2.5">
+            <div className="flex items-center justify-between gap-2">
               <button
                 type="button"
                 onClick={() => onToggleSearch?.()}
@@ -916,27 +948,118 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                 <span className="truncate">{t.searchPlaceholder}</span>
               </button>
 
-              {/* Quick Currency Switch Pill */}
-              <div className="inline-flex items-center rounded-2xl bg-white border border-slate-200/90 p-1 shadow-2xs shrink-0">
-                {(['EGP', 'EUR', 'USD'] as Currency[]).map((code) => {
-                  const active = currency === code;
-                  return (
-                    <button
-                      key={code}
-                      type="button"
-                      onClick={() => onCurrencyChange(code)}
-                      className={`min-h-[32px] px-2.5 rounded-xl text-[11px] font-extrabold transition-all cursor-pointer ${
-                        active ? 'text-white shadow-xs' : 'text-slate-500 hover:text-slate-800'
-                      }`}
-                      style={active ? { backgroundColor: theme.primaryHex } : undefined}
-                    >
-                      {code}
-                    </button>
-                  );
-                })}
-              </div>
+              {effectiveMenuExp.moodPicker.enabled && (
+                <button
+                  type="button"
+                  onClick={() => setMoodModalOpen(true)}
+                  className="min-h-[42px] px-3.5 rounded-2xl bg-[#FCE588] text-[#05384C] text-xs font-extrabold inline-flex items-center gap-1.5 hover:brightness-105 transition-all cursor-pointer shrink-0 shadow-2xs"
+                >
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {lang === 'ar' ? 'مزاجك؟' : lang === 'fr' ? 'Envie ?' : lang === 'de' ? 'Vibe?' : lang === 'ru' ? 'Вкус?' : 'Mood'}
+                  </span>
+                </button>
+              )}
             </div>
           )}
+
+          {/* Post-Order Confirmation & ETA Banner */}
+          {(justPlacedBanner ||
+            (activeOrder &&
+              (activeOrder.status === 'pending' || activeOrder.status === 'preparing'))) &&
+            activeOrder && (
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 flex items-center justify-between gap-3">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+                  <div className="min-w-0">
+                    <div className="text-xs sm:text-sm font-extrabold text-emerald-950">
+                      {lang === 'ar'
+                        ? 'طلبك وصل وجاري التحضير — الوقت المتوقع 5–8 دقائق'
+                        : lang === 'fr'
+                          ? 'Commande reçue & en préparation — délai estimé 5–8 min'
+                          : lang === 'de'
+                            ? 'Bestellung eingegangen & in Zubereitung — ca. 5–8 Min.'
+                            : lang === 'ru'
+                              ? 'Заказ принят и готовится — примерно 5–8 минут'
+                              : 'Order received & being prepared — estimated time 5–8 minutes'}
+                    </div>
+                    <div className="text-[11px] font-semibold text-emerald-800 mt-0.5 font-mono-tabular">
+                      #{activeOrder.orderNumber}
+                      {activeOrder.tableNumber ? ` · ${t.roomLabel} ${activeOrder.tableNumber}` : ''}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setTrackDrawerOpen(true)}
+                  className="min-h-[36px] px-3 rounded-xl bg-emerald-700 text-white text-xs font-extrabold whitespace-nowrap hover:bg-emerald-800 cursor-pointer shrink-0"
+                >
+                  {lang === 'ar' ? 'تتبع' : 'Track'}
+                </button>
+              </div>
+            )}
+
+          {/* One-Tap "Order Again" Card (اطلب طلبك الأخير) */}
+          {selectedCategory === 'all' &&
+            !searchQuery.trim() &&
+            lastSavedOrder &&
+            (() => {
+              const matchedEntries = lastSavedOrder.items
+                .map((saved) => {
+                  const found = items.find((i) => i.id === saved.itemId && i.available);
+                  return found ? { item: found, qty: Math.max(1, saved.qty) } : null;
+                })
+                .filter((x): x is { item: MenuItem; qty: number } => Boolean(x));
+              if (matchedEntries.length === 0) return null;
+              const summaryText = matchedEntries
+                .map((e) => `${e.qty}× ${getShortDrinkTitle(getItemName(e.item, lang))}`)
+                .join(' · ');
+              return (
+                <div className="rounded-2xl border border-[#05384C]/20 bg-white px-4 py-3 flex items-center justify-between gap-3 shadow-2xs">
+                  <div className="min-w-0 flex items-center gap-2.5">
+                    <div className="w-9 h-9 rounded-xl bg-[#05384C] text-[#FCE588] flex items-center justify-center shrink-0">
+                      <RotateCcw className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs sm:text-sm font-extrabold text-[#05384C]">
+                        {lang === 'ar'
+                          ? 'اطلب طلبك الأخير'
+                          : lang === 'fr'
+                            ? 'Commander à nouveau'
+                            : lang === 'de'
+                              ? 'Erneut bestellen'
+                              : lang === 'ru'
+                                ? 'Повторить прошлый заказ'
+                                : 'Order Again'}
+                      </div>
+                      <div className="text-[11px] text-slate-500 truncate">{summaryText}</div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCart((prev) => {
+                        const map = new Map<string, CartEntry>();
+                        prev.forEach((e) => map.set(e.item.id, { ...e }));
+                        matchedEntries.forEach(({ item, qty }) => {
+                          const existing = map.get(item.id);
+                          if (existing) {
+                            existing.qty += qty;
+                          } else {
+                            map.set(item.id, { item, qty });
+                          }
+                        });
+                        return Array.from(map.values());
+                      });
+                      setCartOpen(true);
+                    }}
+                    className="min-h-[38px] px-3.5 rounded-xl bg-[#05384C] text-[#FCE588] text-xs font-extrabold whitespace-nowrap hover:brightness-110 cursor-pointer shrink-0"
+                  >
+                    {lang === 'ar' ? 'أضف الكل' : 'Reorder'}
+                  </button>
+                </div>
+              );
+            })()}
 
           {/* Compact Announcement Ticker Bar + Uniform-Size Animated Image Ad Banner Strip */}
           <MenuBannerAndTicker
@@ -1000,7 +1123,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                             style={{ backgroundColor: theme.accentLightHex }}
                           >
                             <Sparkles className="w-3.5 h-3.5" />
-                            <span>{lang === 'ar' ? 'عرض سيليانو المميز' : 'Celiano Spotlight'}</span>
+                            <span>{lang === 'ar' ? 'عرض فريشلي المميز' : 'FRESHLY Spotlight'}</span>
                           </span>
                           {promoAd.autoDate && (
                             <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-semibold text-white/85">
@@ -1113,10 +1236,10 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                                 WebkitTextFillColor: 'transparent',
                               }}
                             >
-                              Celiano
+                              FRESHLY
                             </div>
                             <div className={`text-[10px] font-bold tracking-[0.16em] uppercase ${theme.accentTextClass}`}>
-                              COFFEE & DRINKS
+                              Premier Beveridge Co
                             </div>
                           </div>
                         </div>
@@ -1302,7 +1425,19 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
               </div>
               <div className="flex gap-2 sm:gap-2.5 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-1 -mx-3.5 px-3.5 sm:mx-0 sm:px-0">
                 {todaysOfferItems.slice(0, 8).map((item) =>
-                  renderProductCard(item, { compact: true, badge: t.specialOfferLabel })
+                  renderProductCard(item, {
+                    compact: true,
+                    badge:
+                      lang === 'ar'
+                        ? 'الأكثر طلبًا'
+                        : lang === 'fr'
+                          ? 'Populaire'
+                          : lang === 'de'
+                            ? 'Beliebt'
+                            : lang === 'ru'
+                              ? 'Хит'
+                              : 'Most Popular',
+                  })
                 )}
               </div>
             </section>
@@ -1590,52 +1725,48 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                           {formatMoney(activeOrder.totalAmount, activeOrder.currency, lang)}
                         </div>
                         <div className="text-xs text-slate-500">
-                          {activeOrder.paymentMethod === 'XPAY'
-                            ? 'XPay'
-                            : activeOrder.paymentMethod === 'cash'
-                              ? t.payCash
-                              : activeOrder.paymentMethod.toUpperCase()}{' '}
-                          ·{' '}
-                          {activeOrder.paymentStatus === 'PENDING_VERIFICATION' ? (
-                            <span className="font-bold text-amber-700">{t.xpayAwaitingBadge}</span>
-                          ) : activeOrder.paymentStatus === 'pending_gateway' ? (
-                            lang === 'ar' ? 'بانتظار التأكيد' : 'Pending Payment'
-                          ) : (
-                            activeOrder.paymentStatus
-                          )}
+                          {(activeOrder.paymentMethod === 'xpay' ? 'XPAY' : activeOrder.paymentMethod.toUpperCase())} ·{' '}
+                          {activeOrder.paymentStatus === 'pending_verification'
+                            ? getXPayPendingLabel(lang)
+                            : activeOrder.paymentStatus === 'pending_cash'
+                              ? (lang === 'ar' ? 'الدفع نقداً عند الاستلام' : 'Cash on delivery')
+                              : activeOrder.paymentStatus === 'paid'
+                                ? (lang === 'ar' ? 'مدفوع' : 'Paid')
+                                : activeOrder.paymentStatus}
                         </div>
                       </div>
                     </div>
 
-                    {activeOrder.paymentMethod === 'XPAY' &&
-                      activeOrder.paymentStatus === 'PENDING_VERIFICATION' && (
+                    {activeOrder.paymentMethod === 'xpay' &&
+                      activeOrder.paymentStatus === 'pending_verification' && (
                         <XPayPaymentCard
-                          totalAmount={activeOrder.totalAmount}
-                          currency={activeOrder.currency}
                           lang={lang}
+                          amount={activeOrder.totalAmount}
+                          currency={activeOrder.currency}
                           orderNumber={activeOrder.orderNumber}
-                          showAwaitingBadge
                         />
                       )}
 
-                    {activeOrder.paymentMethod !== 'XPAY' &&
-                      pendingCheckoutUrl &&
-                      activeOrder.paymentStatus === 'pending_gateway' && (
-                        <div className="p-4 rounded-2xl bg-sky-50 border border-sky-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                          <div className="text-xs text-[#05384C]">
-                            <div className="font-bold">{t.xpayTitle}</div>
+                    {pendingCheckoutUrl && activeOrder.paymentStatus === 'pending_gateway' && (
+                      <div className="p-4 rounded-2xl bg-sky-50 border border-sky-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="text-xs text-[#05384C]">
+                          <div className="font-bold">
+                            {lang === 'ar'
+                              ? 'بوابة الدفع جاهزة لإتمام السداد'
+                              : 'Secure Payment Gateway Ready'}
                           </div>
-                          <a
-                            href={pendingCheckoutUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="min-h-[42px] px-4 rounded-xl bg-[#05384C] text-white text-xs font-extrabold flex items-center justify-center gap-2 hover:brightness-110 shrink-0"
-                          >
-                            <CreditCard className="w-4 h-4" />
-                            <span>{t.xpayPayNow}</span>
-                          </a>
                         </div>
-                      )}
+                        <a
+                          href={pendingCheckoutUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-h-[42px] px-4 rounded-xl bg-[#0F479C] text-white text-xs font-extrabold flex items-center justify-center gap-2 hover:brightness-110 shrink-0"
+                        >
+                          <CreditCard className="w-4 h-4" />
+                          <span>{lang === 'ar' ? 'ادفع الآن' : 'Pay Now'}</span>
+                        </a>
+                      </div>
+                    )}
 
                     {activeOrder.status !== 'cancelled' && (
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -2169,16 +2300,42 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                     />
                   </div>
 
-                  {/* Payment Methods (Cash & XPay Only) */}
+                  {/* Payment Methods — ONLY Cash & Online Payment Gateway (XPay) */}
                   <div className="space-y-2.5">
-                    <label className="text-xs font-semibold text-[#05384C] block">
+                    <label className="text-xs font-bold text-[#05384C] block">
                       {t.paymentMethodLabel}
                     </label>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       {(
                         [
-                          { id: 'cash' as const, label: t.payCash, icon: Receipt },
-                          { id: 'XPAY' as const, label: t.payXpay, icon: CreditCard },
+                          {
+                            id: 'cash' as const,
+                            label:
+                              lang === 'ar'
+                                ? 'نقدي'
+                                : lang === 'fr'
+                                  ? 'Espèces'
+                                  : lang === 'de'
+                                    ? 'Bar'
+                                    : lang === 'ru'
+                                      ? 'Наличные'
+                                      : 'Cash',
+                            icon: Receipt,
+                          },
+                          {
+                            id: 'xpay' as const,
+                            label:
+                              lang === 'ar'
+                                ? 'الدفع الإلكتروني (XPay)'
+                                : lang === 'fr'
+                                  ? 'Paiement en ligne (XPay)'
+                                  : lang === 'de'
+                                    ? 'Online-Zahlung (XPay)'
+                                    : lang === 'ru'
+                                      ? 'Онлайн-оплата (XPay)'
+                                      : 'Pay Online (XPay)',
+                            icon: CreditCard,
+                          },
                         ]
                       ).map((pm) => {
                         const Icon = pm.icon;
@@ -2188,24 +2345,24 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                             key={pm.id}
                             type="button"
                             onClick={() => setPaymentMethod(pm.id)}
-                            className={`min-h-[48px] px-3.5 rounded-xl border-2 flex items-center gap-2.5 text-xs font-bold transition-all cursor-pointer ${
+                            className={`min-h-[46px] px-3.5 rounded-xl border-2 flex items-center gap-2.5 text-xs font-extrabold transition-all cursor-pointer ${
                               active
-                                ? 'bg-[#05384C] border-[#D49B2A] text-white shadow-sm'
-                                : 'bg-white border-slate-200 text-[#05384C] hover:bg-sky-50/70'
+                                ? 'bg-[#05384C] border-[#05384C] text-white shadow-xs'
+                                : 'bg-white border-slate-200 text-[#05384C] hover:border-[#05384C]/40'
                             }`}
                           >
-                            <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#FCE588]' : 'text-[#05384C]/60'}`} />
-                            <span className="truncate">{pm.label}</span>
+                            <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#FCE588]' : 'text-slate-400'}`} />
+                            <span>{pm.label}</span>
                           </button>
                         );
                       })}
                     </div>
 
-                    {paymentMethod === 'XPAY' && (
+                    {paymentMethod === 'xpay' && (
                       <XPayPaymentCard
-                        totalAmount={cartCalculations.total}
-                        currency={currency}
                         lang={lang}
+                        amount={cartCalculations.total}
+                        currency={currency}
                         compact
                       />
                     )}
@@ -2325,7 +2482,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
               <div className="min-w-0 flex flex-col gap-0.5">
                 <div className="flex items-center gap-2 text-xs sm:text-sm font-extrabold">
                   <Sparkles className={`w-4 h-4 shrink-0 ${theme.accentTextClass}`} />
-                  <span className="truncate">{lang === 'ar' ? 'عرض سيليانو المميز' : 'Celiano Spotlight'}</span>
+                  <span className="truncate">{lang === 'ar' ? 'عرض فريشلي المميز' : 'FRESHLY Spotlight'}</span>
                 </div>
                 {promoAd.autoDate && (
                   <div className={`text-[11px] font-semibold flex items-center gap-1.5 ${theme.accentTextClass} opacity-95`}>

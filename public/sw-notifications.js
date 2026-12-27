@@ -1,11 +1,12 @@
-// Background Notification & Push Handler for FRESHLY · Premier Beveridge Co Service Worker
+// Background Notification & Push Handler for Celiano · Coffee & Drinks Service Worker
+const SW_REVISION = '2026-12-27-celiano-1';
 
 self.addEventListener('push', (event) => {
   const defaultScope = (self.registration && self.registration.scope) || './';
   let payload = {
-    title: 'FRESHLY · Premier Beveridge Co',
-    body: 'New cafe order or exclusive coastal offer arrived.',
-    tag: 'freshly-alert',
+    title: 'Celiano · Coffee & Drinks',
+    body: 'New cafe order or exclusive offer arrived.',
+    tag: 'celiano-alert',
     url: defaultScope,
   };
   try {
@@ -38,11 +39,11 @@ self.addEventListener('message', (event) => {
     const defaultScope = (self.registration && self.registration.scope) || './';
     const { title, body, tag, url } = event.data.payload || {};
     event.waitUntil(
-      self.registration.showNotification(title || 'FRESHLY · Premier Beveridge Co', {
+      self.registration.showNotification(title || 'Celiano · Coffee & Drinks', {
         body: body || '',
         icon: './pwa-192x192.png',
         badge: './pwa-192x192.png',
-        tag: tag || 'freshly-order',
+        tag: tag || 'celiano-order',
         renotify: true,
         requireInteraction: true,
         silent: false,

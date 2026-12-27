@@ -12,6 +12,7 @@ import {
   LogOut,
   Minus,
   PauseCircle,
+  Pencil,
   Percent,
   PlayCircle,
   Plus,
@@ -42,6 +43,7 @@ import { CATEGORY_THUMBNAILS, YACHT_HERO_IMAGE_PATH } from '../data/seedData';
 import { formatMoney, getAllCurrencyEquivalents, getItemPriceInCurrency } from '../utils/currency';
 import { getCategoryName, getItemName, resolveAssetUrl } from './LocalizedHelper';
 import { CoastalLogo } from './CoastalLogo';
+import { sortCategoriesByPriority } from '../utils/menuExperienceConfig';
 import { getAppTheme } from '../constants/themes';
 import {
   buildSoftPosHandoff,
@@ -119,7 +121,7 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
   categories,
   items,
   orders = [],
-  onChangeLang,
+  onChangeLang: _onChangeLang,
   onChangeCurrency,
   onCompleteOrder,
   onUpdateOrderStatus,
@@ -140,6 +142,8 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
   const [tableNumber, setTableNumber] = useState('POS-01');
   const [discountInput, setDiscountInput] = useState<number>(0);
   const [customTaxOverride, setCustomTaxOverride] = useState<number | null>(null);
+  const [priceEditMode, setPriceEditMode] = useState(false);
+  const [unitPriceOverrides, setUnitPriceOverrides] = useState<Record<string, number>>({});
   const [selectedPayment, setSelectedPayment] = useState<PaymentMethod>('cash');
   const [submitting, setSubmitting] = useState(false);
   const [lastCompletedOrder, setLastCompletedOrder] = useState<CafeOrder | null>(null);
@@ -234,15 +238,41 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
 
   const removeLine = (itemId: string) => {
     setCart((prev) => prev.filter((line) => line.item.id !== itemId));
+    setUnitPriceOverrides((prev) => {
+      if (!(itemId in prev)) return prev;
+      const next = { ...prev };
+      delete next[itemId];
+      return next;
+    });
+  };
+
+  const getEffectiveUnitPrice = (item: MenuItem): number => {
+    if (item.id in unitPriceOverrides) {
+      const ov = Number(unitPriceOverrides[item.id]);
+      if (Number.isFinite(ov) && ov >= 0) return Number(ov.toFixed(2));
+    }
+    return getItemPriceInCurrency(item, currency, settings);
+  };
+
+  const handleCurrencySwitch = (next: Currency) => {
+    if (next === currency) return;
+    setUnitPriceOverrides({});
+    onChangeCurrency(next);
   };
 
   const rawSubtotal = useMemo(
     () =>
       cart.reduce(
-        (sum, line) => sum + getItemPriceInCurrency(line.item, currency, settings) * line.qty,
+        (sum, line) => {
+          const ov = line.item.id in unitPriceOverrides ? Number(unitPriceOverrides[line.item.id]) : NaN;
+          const unit = Number.isFinite(ov) && ov >= 0
+            ? Number(ov.toFixed(2))
+            : getItemPriceInCurrency(line.item, currency, settings);
+          return sum + unit * line.qty;
+        },
         0
       ),
-    [cart, currency, settings]
+    [cart, currency, settings, unitPriceOverrides]
   );
 
   const safeDiscount = Math.min(rawSubtotal, Math.max(0, Number(discountInput) || 0));
@@ -268,7 +298,7 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
           itemId: line.item.id,
           name: getItemName(line.item, lang),
           qty: line.qty,
-          unitPrice: getItemPriceInCurrency(line.item, currency, settings),
+          unitPrice: getEffectiveUnitPrice(line.item),
         })),
         tableNumber: tableNumber.trim() || 'POS',
         customerAlias: tableNumber.trim() ? `${t.roomLabel} ${tableNumber.trim()}` : 'POS Guest',
@@ -285,6 +315,8 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
         setCart([]);
         setDiscountInput(0);
         setCustomTaxOverride(null);
+        setUnitPriceOverrides({});
+        setPriceEditMode(false);
         setVisaApprovalCode('');
         setNfcStatusMsg(null);
         setGatewayCheckoutUrl(null);
@@ -391,6 +423,11 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
     }
   };
 
+  const latestPrintableOrder = useMemo(
+    () => lastCompletedOrder || orders.find((o) => o.status !== 'cancelled') || null,
+    [lastCompletedOrder, orders]
+  );
+
   const handlePrintCurrentOrLast = () => {
     if (cart.length > 0) {
       const previewOrder: CafeOrder = {
@@ -402,7 +439,7 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
           itemId: line.item.id,
           name: getItemName(line.item, lang),
           qty: line.qty,
-          unitPrice: getItemPriceInCurrency(line.item, currency, settings),
+          unitPrice: getEffectiveUnitPrice(line.item),
         })),
         currency,
         subtotal: netSubtotal,
@@ -419,18 +456,10 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
       onOpenReceipt(previewOrder);
       return;
     }
-    if (lastCompletedOrder) {
-      onOpenReceipt(lastCompletedOrder);
+    if (latestPrintableOrder) {
+      onOpenReceipt(latestPrintableOrder);
     }
   };
-
-  const posLanguages: { code: Language; label: string; flag: string }[] = [
-    { code: 'ar', label: 'العربية', flag: '🇪🇬' },
-    { code: 'en', label: 'EN', flag: '🇬🇧' },
-    { code: 'de', label: 'DE', flag: '🇩🇪' },
-    { code: 'fr', label: 'FR', flag: '🇫🇷' },
-    { code: 'ru', label: 'RU', flag: '🇷🇺' },
-  ];
 
   const dateText = now.toLocaleDateString(lang === 'ar' ? 'ar-EG' : 'en-US', {
     weekday: 'short',
@@ -482,31 +511,9 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
                 className="text-[10px] font-bold tracking-[0.14em] uppercase"
                 style={{ color: theme.accentLightHex }}
               >
-                COFFEE & DRINKS
+                Coffee &amp; Drinks
               </div>
             </div>
-          </div>
-
-          {/* 5 Language Flags */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            {posLanguages.map((l) => {
-              const active = lang === l.code;
-              return (
-                <button
-                  key={l.code}
-                  type="button"
-                  onClick={() => onChangeLang(l.code)}
-                  className={`min-h-[34px] px-2.5 rounded-full text-xs font-bold border flex items-center gap-1 transition-all cursor-pointer ${
-                    active
-                      ? `${theme.pillActiveGradientClass} ${theme.pillActiveTextClass} border-white/80 shadow`
-                      : `${theme.pillIdleBgClass} text-white ${theme.pillIdleBorderClass}`
-                  }`}
-                >
-                  <span>{l.label}</span>
-                  <span>{l.flag}</span>
-                </button>
-              );
-            })}
           </div>
 
           {/* Live Incoming & Held Orders Indicator + Date/Time + Quick Settings & Exit */}
@@ -621,7 +628,7 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
                 <button
                   key={curr}
                   type="button"
-                  onClick={() => onChangeCurrency(curr)}
+                  onClick={() => handleCurrencySwitch(curr)}
                   className={`min-h-[32px] px-2.5 rounded-lg text-xs font-extrabold cursor-pointer transition-all ${
                     currency === curr
                       ? `${theme.pillActiveGradientClass} ${theme.pillActiveTextClass}`
@@ -647,6 +654,50 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
                 </span>
               </button>
             )}
+          </div>
+
+          {/* Horizontal Scrollable Category Filter Tabs (Priority Ordered) */}
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 -mx-0.5 px-0.5">
+            <button
+              type="button"
+              onClick={() => setSelectedCat('all')}
+              className={`shrink-0 min-h-[36px] px-3.5 rounded-xl text-xs font-extrabold border transition-all cursor-pointer whitespace-nowrap ${
+                selectedCat === 'all'
+                  ? 'bg-[#05384C] text-[#F7D774] border-[#05384C] shadow-xs'
+                  : 'bg-white text-[#05384C] border-slate-200 hover:bg-sky-50'
+              }`}
+            >
+              {t.allCategories}
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedCat('offers')}
+              className={`shrink-0 min-h-[36px] px-3.5 rounded-xl text-xs font-extrabold border transition-all cursor-pointer whitespace-nowrap flex items-center gap-1 ${
+                selectedCat === 'offers'
+                  ? `${theme.pillActiveGradientClass} ${theme.pillActiveTextClass} border-transparent shadow-xs`
+                  : 'bg-amber-50 text-amber-950 border-amber-300 hover:bg-amber-100'
+              }`}
+            >
+              <Star className="w-3.5 h-3.5 fill-current shrink-0" />
+              <span>{t.todaysOffersBtn}</span>
+            </button>
+            {sortCategoriesByPriority(categories).map((cat) => {
+              const active = selectedCat === cat.id;
+              return (
+                <button
+                  key={`tab-${cat.id}`}
+                  type="button"
+                  onClick={() => setSelectedCat(cat.id)}
+                  className={`shrink-0 min-h-[36px] px-3.5 rounded-xl text-xs font-bold border transition-all cursor-pointer whitespace-nowrap ${
+                    active
+                      ? 'bg-[#05384C] text-[#F7D774] border-[#05384C] shadow-xs'
+                      : 'bg-white text-slate-700 border-slate-200 hover:border-[#05384C]/40 hover:bg-sky-50'
+                  }`}
+                >
+                  {getCategoryName(cat, lang)}
+                </button>
+              );
+            })}
           </div>
 
           {/* Collapsible Single-Button Categories & Items Drawer Panel */}
@@ -687,7 +738,7 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
                 <span className="truncate">{t.allCategories}</span>
               </button>
 
-              {categories.map((cat) => {
+              {sortCategoriesByPriority(categories).map((cat) => {
                 const active = selectedCat === cat.id;
                 const thumb =
                   cat.imageUrl?.trim() ||
@@ -721,36 +772,38 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
             </div>
           )}
 
-          {/* Product Grid */}
+          {/* Product Grid — clean unobstructed square thumbnails with readable name & price below */}
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-2.5 max-h-[545px] overflow-y-auto pe-0.5">
             {fallbackOffers.map((item) => {
-              const price = getItemPriceInCurrency(item, currency, settings);
+              const price = getEffectiveUnitPrice(item);
               const inCart = cart.find((l) => l.item.id === item.id);
               return (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => addItemToCart(item)}
-                  className={`group relative rounded-2xl overflow-hidden bg-white border-2 transition-all flex flex-col justify-between text-center shadow-xs hover:shadow-md cursor-pointer ${
-                    inCart ? theme.catActiveCardClass : theme.catIdleCardClass
+                  className={`group relative rounded-2xl overflow-hidden bg-white border-2 transition-all flex flex-col text-start shadow-xs hover:shadow-md cursor-pointer p-1.5 ${
+                    inCart ? theme.catActiveCardClass : 'border-slate-200 hover:border-[#05384C]/50'
                   }`}
                 >
-                  <div className="aspect-square w-full bg-white overflow-hidden relative">
+                  <div className="aspect-square w-full rounded-xl bg-slate-50 overflow-hidden relative border border-slate-100">
                     <img
                       src={resolveAssetUrl(item.imageUrl)}
                       alt={getItemName(item, lang)}
                       loading="lazy"
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                      className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-200"
                     />
                     {inCart && (
-                      <span className="absolute top-1.5 end-1.5 min-w-[24px] h-6 px-1.5 rounded-full bg-[#D91B23] text-white text-xs font-extrabold flex items-center justify-center shadow">
+                      <span className="absolute top-1.5 end-1.5 min-w-[24px] h-6 px-1.5 rounded-full bg-[#D91B23] text-white text-xs font-extrabold flex items-center justify-center shadow ring-2 ring-white">
                         {inCart.qty}
                       </span>
                     )}
                   </div>
-                  <div className={`${theme.primaryBtnGradientClass} px-2 py-2 text-white`}>
-                    <div className="text-[11px] font-bold truncate">{getItemName(item, lang)}</div>
-                    <div className={`text-xs font-extrabold tabular-nums mt-0.5 ${theme.accentTextClass}`}>
+                  <div className="pt-2 pb-1 px-1 flex flex-col gap-0.5 flex-1 justify-between">
+                    <div className="text-[11px] sm:text-xs font-extrabold text-[#05384C] leading-snug line-clamp-2">
+                      {getItemName(item, lang)}
+                    </div>
+                    <div className="text-xs font-extrabold tabular-nums text-[#9A6B00] pt-0.5">
                       {formatMoney(price, currency, lang)}
                     </div>
                   </div>
@@ -766,19 +819,36 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
           className={`lg:col-span-5 xl:col-span-4 rounded-2xl overflow-hidden bg-white border-2 ${theme.surfaceBorderClass} shadow-lg flex flex-col`}
         >
           {/* Header */}
-          <div className={`${theme.primaryBtnGradientClass} text-white px-4 py-3 flex items-center justify-between gap-2`}>
-            <div className="flex items-center gap-2">
-              <ShoppingCart className={`w-5 h-5 ${theme.accentTextClass}`} />
-              <h3 className="text-base font-extrabold">{t.currentOrder}</h3>
+          <div className={`${theme.primaryBtnGradientClass} text-white px-3.5 py-2.5 flex items-center justify-between gap-2`}>
+            <div className="flex items-center gap-2 min-w-0">
+              <ShoppingCart className={`w-4 h-4 shrink-0 ${theme.accentTextClass}`} />
+              <h3 className="text-sm sm:text-base font-extrabold truncate">{t.currentOrder}</h3>
             </div>
-            <input
-              type="text"
-              value={tableNumber}
-              onChange={(e) => setTableNumber(e.target.value)}
-              placeholder={t.roomPlaceholder}
-              aria-label={t.roomLabel}
-              className={`w-24 min-h-[30px] px-2 rounded-lg bg-white/15 border border-white/30 text-xs font-bold ${theme.accentTextClass} placeholder:text-white/60 text-center focus:outline-none`}
-            />
+            <div className="flex items-center gap-1.5 shrink-0">
+              {cart.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setPriceEditMode((prev) => !prev)}
+                  className={`min-h-[30px] px-2.5 rounded-lg border text-[11px] font-extrabold flex items-center gap-1 transition-all cursor-pointer ${
+                    priceEditMode
+                      ? 'bg-[#F7D774] text-[#05384C] border-white'
+                      : 'bg-white/15 text-white border-white/30 hover:bg-white/25'
+                  }`}
+                  title={lang === 'ar' ? 'تعديل الأسعار والفاتورة' : 'Edit Price / Invoice'}
+                >
+                  <Pencil className="w-3 h-3" />
+                  <span>{lang === 'ar' ? (priceEditMode ? 'تم' : 'تعديل السعر') : (priceEditMode ? 'Done' : 'Edit Price')}</span>
+                </button>
+              )}
+              <input
+                type="text"
+                value={tableNumber}
+                onChange={(e) => setTableNumber(e.target.value)}
+                placeholder={t.roomPlaceholder}
+                aria-label={t.roomLabel}
+                className={`w-20 min-h-[30px] px-2 rounded-lg bg-white/15 border border-white/30 text-xs font-bold ${theme.accentTextClass} placeholder:text-white/60 text-center focus:outline-none`}
+              />
+            </div>
           </div>
 
           {/* Accent Table Header */}
@@ -791,70 +861,116 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
           </div>
 
           {/* Cart Items */}
-          <div className="flex-1 min-h-[220px] max-h-[290px] overflow-y-auto divide-y divide-slate-100 px-3">
+          <div className="flex-1 min-h-[210px] max-h-[280px] overflow-y-auto divide-y divide-slate-100 px-3">
             {cart.length === 0 ? (
               <div className="py-12 text-center text-xs text-slate-400">{t.emptyCart}</div>
             ) : (
               cart.map((line) => {
-                const unitPrice = getItemPriceInCurrency(line.item, currency, settings);
+                const unitPrice = getEffectiveUnitPrice(line.item);
                 const lineTotal = unitPrice * line.qty;
                 return (
                   <div
                     key={line.item.id}
-                    className="py-2.5 grid grid-cols-12 items-center gap-1 text-xs"
+                    className="py-2 space-y-1.5 text-xs"
                   >
-                    <div className="col-span-5 flex items-center gap-2 min-w-0">
-                      <img
-                        src={resolveAssetUrl(line.item.imageUrl)}
-                        alt={getItemName(line.item, lang)}
-                        className="w-8 h-8 rounded-lg object-cover shrink-0 border border-slate-200"
-                      />
-                      <span className={`font-bold ${theme.primaryTextClass} truncate`}>
-                        {getItemName(line.item, lang)}
-                      </span>
+                    <div className="grid grid-cols-12 items-center gap-1">
+                      <div className="col-span-5 flex items-center gap-2 min-w-0">
+                        <img
+                          src={resolveAssetUrl(line.item.imageUrl)}
+                          alt={getItemName(line.item, lang)}
+                          className="w-8 h-8 rounded-lg object-cover shrink-0 border border-slate-200"
+                        />
+                        <span className={`font-bold ${theme.primaryTextClass} truncate`}>
+                          {getItemName(line.item, lang)}
+                        </span>
+                      </div>
+
+                      <div className="col-span-4 flex items-center justify-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => updateLineQty(line.item.id, -1)}
+                          className={`w-6 h-6 rounded-full border ${theme.surfaceBorderClass} ${theme.surfaceSoftBgClass} flex items-center justify-center ${theme.primaryTextClass} hover:brightness-95 cursor-pointer`}
+                        >
+                          <Minus className="w-3 h-3" />
+                        </button>
+                        <span className={`w-5 text-center font-extrabold tabular-nums ${theme.primaryTextClass}`}>
+                          {line.qty}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => updateLineQty(line.item.id, 1)}
+                          className={`w-6 h-6 rounded-full border ${theme.surfaceBorderClass} ${theme.surfaceSoftBgClass} flex items-center justify-center ${theme.primaryTextClass} hover:brightness-95 cursor-pointer`}
+                        >
+                          <Plus className="w-3 h-3" />
+                        </button>
+                      </div>
+
+                      <div className="col-span-3 flex items-center justify-end gap-1">
+                        <span className={`font-extrabold tabular-nums ${theme.primaryTextClass}`}>
+                          {formatMoney(lineTotal, currency, lang)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => removeLine(line.item.id)}
+                          className="text-rose-600 hover:text-rose-800 p-0.5 cursor-pointer"
+                          aria-label={t.deleteItem}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
 
-                    <div className="col-span-4 flex items-center justify-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => updateLineQty(line.item.id, -1)}
-                        className={`w-6 h-6 rounded-full border ${theme.surfaceBorderClass} ${theme.surfaceSoftBgClass} flex items-center justify-center ${theme.primaryTextClass} hover:brightness-95 cursor-pointer`}
-                      >
-                        <Minus className="w-3 h-3" />
-                      </button>
-                      <span className={`w-5 text-center font-extrabold tabular-nums ${theme.primaryTextClass}`}>
-                        {line.qty}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => updateLineQty(line.item.id, 1)}
-                        className={`w-6 h-6 rounded-full border ${theme.surfaceBorderClass} ${theme.surfaceSoftBgClass} flex items-center justify-center ${theme.primaryTextClass} hover:brightness-95 cursor-pointer`}
-                      >
-                        <Plus className="w-3 h-3" />
-                      </button>
-                    </div>
-
-                    <div className="col-span-3 flex items-center justify-end gap-1">
-                      <span className={`font-extrabold tabular-nums ${theme.primaryTextClass}`}>
-                        {formatMoney(lineTotal, currency, lang)}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => removeLine(line.item.id)}
-                        className="text-rose-600 hover:text-rose-800 p-0.5 cursor-pointer"
-                        aria-label={t.deleteItem}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                    {priceEditMode && (
+                      <div className="flex items-center justify-between gap-2 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1">
+                        <span className="text-[10px] font-bold text-amber-900">
+                          {lang === 'ar' ? 'سعر الوحدة الجديد:' : 'Unit price:'}
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="number"
+                            min={0}
+                            step="0.5"
+                            value={unitPrice}
+                            onChange={(e) => {
+                              const val = Math.max(0, Number(e.target.value) || 0);
+                              setUnitPriceOverrides((prev) => ({ ...prev, [line.item.id]: val }));
+                            }}
+                            className="w-20 min-h-[26px] px-1.5 rounded border border-amber-300 bg-white text-end font-extrabold tabular-nums text-[#05384C] text-[11px]"
+                          />
+                          <span className="text-[10px] font-bold text-slate-600">{currency}</span>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 );
               })
             )}
           </div>
 
-          {/* Discount, Tax & Total Footer */}
+          {/* Inline Currency, Discount, Tax & Total Footer */}
           <div className={`p-3 ${theme.surfaceSoftBgClass} border-t ${theme.surfaceBorderClass} space-y-2`}>
+            <div className={`flex items-center justify-between gap-2 bg-white/90 rounded-xl px-2.5 py-1.5 border ${theme.surfaceBorderClass} text-xs`}>
+              <span className={`font-bold ${theme.primaryTextClass}`}>
+                {lang === 'ar' ? 'العملة' : 'Currency'}
+              </span>
+              <div className="inline-flex items-center gap-1">
+                {(['EGP', 'USD', 'EUR'] as Currency[]).map((curr) => (
+                  <button
+                    key={curr}
+                    type="button"
+                    onClick={() => handleCurrencySwitch(curr)}
+                    className={`min-h-[26px] px-2.5 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer ${
+                      currency === curr
+                        ? 'bg-[#05384C] text-[#F7D774] shadow-2xs'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {curr}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div className={`flex items-center justify-between gap-2 bg-white/85 rounded-xl px-3 py-1.5 border ${theme.surfaceBorderClass} text-xs`}>
               <span className={`flex items-center gap-1.5 font-bold ${theme.primaryTextClass}`}>
                 <Tag className="w-3.5 h-3.5" />
@@ -953,12 +1069,18 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
 
           <button
             type="button"
-            disabled={cart.length === 0 && !lastCompletedOrder}
+            disabled={cart.length === 0 && !latestPrintableOrder}
             onClick={handlePrintCurrentOrLast}
             className={`min-h-[48px] px-3 rounded-xl ${theme.primaryBtnGradientClass} text-white border border-white/25 text-xs font-bold flex items-center justify-center gap-1.5 hover:brightness-110 disabled:opacity-50 cursor-pointer`}
           >
             <Printer className={`w-4 h-4 ${theme.accentTextClass}`} />
-            <span>{t.printBill}</span>
+            <span>
+              {cart.length > 0
+                ? t.printBill
+                : lang === 'ar'
+                ? 'إعادة طباعة آخر فاتورة'
+                : 'Reprint Last'}
+            </span>
           </button>
 
           <button
@@ -1145,18 +1267,10 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
                     </div>
                   ))}
 
-                  {posActiveOrders.map((ord) => {
-                    const isAwaitingXpay =
-                      ord.paymentMethod === 'XPAY' &&
-                      ord.paymentStatus === 'PENDING_VERIFICATION';
-                    return (
+                  {posActiveOrders.map((ord) => (
                     <div
                       key={ord.id}
-                      className={`rounded-xl p-3 space-y-2 border-2 ${
-                        isAwaitingXpay
-                          ? 'border-[#D49B2A] bg-[#FFFDF5]'
-                          : 'border-sky-200 bg-[#F4FAFC]'
-                      }`}
+                      className="rounded-xl border border-sky-200 bg-[#F4FAFC] p-3 space-y-2"
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div>
@@ -1192,14 +1306,8 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
                           <div className="text-sm font-extrabold text-[#0B4F6C] tabular-nums">
                             {formatMoney(ord.totalAmount, ord.currency, lang)}
                           </div>
-                          <div className="text-[10px] text-slate-500 mt-0.5">
-                            {isAwaitingXpay ? (
-                              <span className="inline-flex px-2 py-0.5 rounded-md bg-[#05384C] text-[#FCE588] border border-[#D49B2A] font-extrabold">
-                                {t.xpayAwaitingBadge}
-                              </span>
-                            ) : (
-                              `${ord.paymentMethod.toUpperCase()} (${ord.paymentStatus})`
-                            )}
+                          <div className="text-[10px] text-slate-500">
+                            {ord.paymentMethod.toUpperCase()} ({ord.paymentStatus})
                           </div>
                         </div>
                       </div>
@@ -1223,11 +1331,7 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
                               onUpdateOrderStatus(
                                 ord,
                                 'on_hold',
-                                ord.paymentMethod === 'XPAY'
-                                  ? 'PENDING_VERIFICATION'
-                                  : ord.paymentMethod === 'card'
-                                    ? 'pending_gateway'
-                                    : 'pending_cash'
+                                ord.paymentMethod === 'card' ? 'pending_gateway' : 'pending_cash'
                               )
                             }
                             className="min-h-[34px] px-2.5 rounded-lg bg-amber-500 text-slate-950 text-[11px] font-extrabold flex items-center gap-1 hover:bg-amber-400 cursor-pointer"
@@ -1239,15 +1343,11 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
                         {onUpdateOrderStatus && (
                           <button
                             type="button"
-                            onClick={() => onUpdateOrderStatus(ord, isAwaitingXpay ? ord.status : 'served', 'paid')}
-                            className={
-                              isAwaitingXpay
-                                ? 'min-h-[34px] px-2.5 rounded-lg bg-gradient-to-b from-[#FCE588] to-[#D49B2A] text-[#05384C] text-[11px] font-extrabold flex items-center gap-1 hover:brightness-105 cursor-pointer'
-                                : 'min-h-[34px] px-2.5 rounded-lg bg-emerald-600 text-white text-[11px] font-bold flex items-center gap-1 hover:bg-emerald-700 cursor-pointer'
-                            }
+                            onClick={() => onUpdateOrderStatus(ord, 'served', 'paid')}
+                            className="min-h-[34px] px-2.5 rounded-lg bg-emerald-600 text-white text-[11px] font-bold flex items-center gap-1 hover:bg-emerald-700 cursor-pointer"
                           >
                             <Check className="w-3.5 h-3.5" />
-                            <span>{isAwaitingXpay ? t.xpayMarkPaid : t.markPaid}</span>
+                            <span>{t.markPaid}</span>
                           </button>
                         )}
                         <button
@@ -1260,8 +1360,7 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
                         </button>
                       </div>
                     </div>
-                    );
-                  })}
+                  ))}
                 </div>
               )
             ) : posSettledTodayOrders.length === 0 ? (

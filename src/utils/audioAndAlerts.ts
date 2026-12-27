@@ -202,7 +202,44 @@ export function isOrderAudioUnlocked(): boolean {
   return orderAudioUnlocked;
 }
 
+let autoUnlockInstalled = false;
+
+export function installAutoAudioUnlock(): void {
+  if (autoUnlockInstalled || typeof window === 'undefined') return;
+  autoUnlockInstalled = true;
+
+  const tryResume = () => {
+    try {
+      const ctx = getAudioContext();
+      if (!ctx) return;
+      if (ctx.state === 'suspended') {
+        ctx.resume()
+          .then(() => {
+            if (ctx.state === 'running') notifyAudioUnlock(true);
+          })
+          .catch(() => {});
+      } else if (ctx.state === 'running') {
+        notifyAudioUnlock(true);
+      }
+    } catch {
+      // Ignore autoplay errors until next gesture
+    }
+  };
+
+  const passiveOpts: AddEventListenerOptions = { passive: true, capture: true };
+  window.addEventListener('pointerdown', tryResume, passiveOpts);
+  window.addEventListener('touchstart', tryResume, passiveOpts);
+  window.addEventListener('keydown', tryResume, passiveOpts);
+  window.addEventListener('online', tryResume, { passive: true });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      tryResume();
+    }
+  });
+}
+
 export function subscribeOrderAudioUnlock(cb: (unlocked: boolean) => void): () => void {
+  installAutoAudioUnlock();
   audioUnlockListeners.add(cb);
   cb(isOrderAudioUnlocked());
   return () => {
@@ -233,28 +270,31 @@ function getAudioContext(): AudioContext | null {
 }
 
 /**
- * Unlocks Web Audio on an explicit cashier click so incoming real-time orders
- * always play a crisp alert chime without getting blocked by autoplay policies.
+ * Unlocks/resumes Web Audio so incoming real-time orders play a crisp alert chime
+ * automatically after app open, unlock, or network reconnect.
  */
-export async function unlockOrderAudioContext(): Promise<boolean> {
+export async function unlockOrderAudioContext(silent = false): Promise<boolean> {
+  installAutoAudioUnlock();
   const ctx = getAudioContext();
   if (!ctx) return false;
   try {
     if (ctx.state === 'suspended') {
       await ctx.resume();
     }
-    // Play a very short audible confirmation ping so staff know sound is active
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(880, ctx.currentTime);
-    gain.gain.setValueAtTime(0.001, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.08, ctx.currentTime + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.14);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(ctx.currentTime);
-    osc.stop(ctx.currentTime + 0.16);
+    if (!silent) {
+      // Short audible confirmation ping when cashier explicitly tests sound
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(880, ctx.currentTime);
+      gain.gain.setValueAtTime(0.001, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.08, ctx.currentTime + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.14);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime);
+      osc.stop(ctx.currentTime + 0.16);
+    }
     notifyAudioUnlock(ctx.state === 'running');
     return ctx.state === 'running';
   } catch {
@@ -377,6 +417,37 @@ export function playOrderAlertChime(
   const notes =
     type === 'ready' ? [523.25, 659.25, 783.99] : [440, 554.37, 659.25];
   playSynthSequence(meta, notes);
+}
+
+/**
+ * Tier-2 escalated reminder alert: louder dual-burst alarm when an incoming order
+ * stays unconfirmed (status === 'pending') for more than 5 minutes.
+ */
+export function playUrgentUnconfirmedOrderAlert(): void {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  const pattern = [
+    { freq: 1046.5, offset: 0.0, dur: 0.2 },
+    { freq: 1396.91, offset: 0.22, dur: 0.22 },
+    { freq: 1046.5, offset: 0.48, dur: 0.2 },
+    { freq: 1396.91, offset: 0.7, dur: 0.28 },
+    { freq: 1567.98, offset: 1.05, dur: 0.34 },
+  ];
+  for (const step of pattern) {
+    const startAt = now + step.offset;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(step.freq, startAt);
+    gain.gain.setValueAtTime(0.001, startAt);
+    gain.gain.exponentialRampToValueAtTime(0.28, startAt + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, startAt + step.dur);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(startAt);
+    osc.stop(startAt + step.dur + 0.04);
+  }
 }
 
 export async function getNotificationPermissionState(): Promise<NotificationPermission> {

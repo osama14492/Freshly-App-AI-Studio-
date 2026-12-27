@@ -8,6 +8,7 @@ import {
 } from 'firebase/auth';
 import {
   doc,
+  enableNetwork,
   getDocFromServer,
   getFirestore,
   initializeFirestore,
@@ -21,7 +22,9 @@ import { isCapacitorNative } from '../utils/capacitorBridge';
 const app = initializeApp(firebaseConfig);
 
 const FIRESTORE_TRANSPORT_OPTS = {
-  experimentalAutoDetectLongPolling: true,
+  // Force HTTP long-polling (cannot be combined with experimentalAutoDetectLongPolling)
+  // so proxied/iframe previews and restrictive mobile networks do not stall 10s on WebChannel streaming.
+  experimentalForceLongPolling: true,
   experimentalLongPollingOptions: { timeoutSeconds: 15 },
   ignoreUndefinedProperties: true,
 };
@@ -56,6 +59,26 @@ function createFirestoreInstance() {
 
 export const db = createFirestoreInstance();
 export const auth = getAuth(app);
+
+export async function reconnectFirestoreNetwork(): Promise<void> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  try {
+    await enableNetwork(db);
+  } catch {
+    // Non-fatal: Firestore stays in offline cache mode until connectivity returns.
+  }
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => {
+    void reconnectFirestoreNetwork();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && navigator.onLine) {
+      void reconnectFirestoreNetwork();
+    }
+  });
+}
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.addScope('email');
 googleProvider.addScope('profile');

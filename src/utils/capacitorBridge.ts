@@ -397,7 +397,7 @@ export async function startNativeBackgroundMonitor(lang: string): Promise<boolea
       .catch(() => {});
 
     const title =
-      lang === 'ar' ? 'Celiano · مراقبة الطلبات المباشرة نشطة' : 'Celiano · Live Order Monitor Active';
+      lang === 'ar' ? 'سيليانو · مراقبة الطلبات المباشرة نشطة' : 'Celiano · Live Order Monitor Active';
     const body =
       lang === 'ar'
         ? 'سيصلك تنبيه فوري بالصوت المختار عند وصول أي طلب جديد حتى مع قفل الشاشة'

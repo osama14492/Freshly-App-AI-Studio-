@@ -11,9 +11,8 @@ import {
   XCircle,
 } from 'lucide-react';
 import { CafeOrder, Language } from '../types/cafe';
-import { TRANSLATIONS } from '../i18n/translations';
 import { formatMoney } from '../utils/currency';
-import { XPayPaymentCard } from './XPayPaymentCard';
+import { XPayPaymentCard, getXPayPendingLabel } from './XPayPaymentCard';
 
 function getOrderTimestampMs(val: unknown): number {
   if (!val) return Date.now();
@@ -216,13 +215,9 @@ export const OrderTrackingDrawer: React.FC<OrderTrackingDrawerProps> = ({
   if (!open) return null;
 
   const copy = COPY[lang] || COPY.en;
-  const t = TRANSLATIONS[lang];
   const isRtl = lang === 'ar';
   const stepIndex = activeOrder ? getStepIndex(activeOrder.status) : -1;
   const isCancelled = activeOrder?.status === 'cancelled';
-  const isAwaitingXpay =
-    activeOrder?.paymentMethod === 'XPAY' &&
-    activeOrder?.paymentStatus === 'PENDING_VERIFICATION';
 
   const steps = [
     { label: copy.stepReceived, Icon: Clock },
@@ -383,6 +378,13 @@ export const OrderTrackingDrawer: React.FC<OrderTrackingDrawerProps> = ({
                     </span>
                   )}
 
+                  {activeOrder.paymentMethod === 'xpay' &&
+                    activeOrder.paymentStatus === 'pending_verification' && (
+                      <div className="text-[11px] font-extrabold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-0.5">
+                        {getXPayPendingLabel(lang)}
+                      </div>
+                    )}
+
                   <button
                     type="button"
                     onClick={handleRefresh}
@@ -395,38 +397,30 @@ export const OrderTrackingDrawer: React.FC<OrderTrackingDrawerProps> = ({
                 </div>
               </div>
 
-              {/* Payment Status Badge & XPay QR Card while awaiting confirmation */}
-              {isAwaitingXpay && activeOrder && (
-                <XPayPaymentCard
-                  totalAmount={activeOrder.totalAmount}
-                  currency={activeOrder.currency}
-                  lang={lang}
-                  orderNumber={activeOrder.orderNumber}
-                  showAwaitingBadge
-                  compact
-                />
-              )}
-              {!isAwaitingXpay && activeOrder && (
-                <div className="flex items-center justify-between px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs">
-                  <span className="font-semibold text-slate-600">{t.paymentMethodLabel}</span>
-                  <span className="font-bold text-[#05384C]">
-                    {activeOrder.paymentMethod === 'XPAY'
-                      ? 'XPay'
-                      : activeOrder.paymentMethod === 'cash'
-                        ? t.payCash
-                        : activeOrder.paymentMethod.toUpperCase()}
-                    {' · '}
-                    <span
-                      className={
-                        activeOrder.paymentStatus === 'paid'
-                          ? 'text-emerald-700'
-                          : 'text-amber-700'
-                      }
-                    >
-                      {activeOrder.paymentStatus === 'PENDING_VERIFICATION'
-                        ? t.xpayAwaitingBadge
-                        : activeOrder.paymentStatus}
-                    </span>
+              {activeOrder.paymentMethod === 'xpay' &&
+                activeOrder.paymentStatus === 'pending_verification' && (
+                  <XPayPaymentCard
+                    lang={lang}
+                    amount={activeOrder.totalAmount}
+                    currency={activeOrder.currency}
+                    orderNumber={activeOrder.orderNumber}
+                    compact
+                  />
+                )}
+
+              {(activeOrder.status === 'pending' || activeOrder.status === 'preparing') && (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 flex items-center gap-2.5 text-xs font-bold text-emerald-950">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                  <span>
+                    {lang === 'ar'
+                      ? 'طلبك وصل وجاري التحضير — الوقت المتوقع 5–8 دقائق'
+                      : lang === 'fr'
+                        ? 'Commande reçue & en préparation — délai estimé 5–8 min'
+                        : lang === 'de'
+                          ? 'Bestellung eingegangen & in Zubereitung — ca. 5–8 Min.'
+                          : lang === 'ru'
+                            ? 'Заказ принят и готовится — примерно 5–8 минут'
+                            : 'Order received & being prepared — estimated time 5–8 minutes'}
                   </span>
                 </div>
               )}

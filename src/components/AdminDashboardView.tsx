@@ -122,6 +122,7 @@ import {
   unlockOrderAudioContext,
 } from '../utils/audioAndAlerts';
 import { MenuExperienceEditor } from './MenuExperienceEditor';
+import { getXPayPendingLabel } from './XPayPaymentCard';
 import { DEFAULT_MENU_EXPERIENCE, MenuExperienceConfig } from '../utils/menuExperienceConfig';
 import { SavedCustomRingtone } from '../utils/ringtoneLibrary';
 import {
@@ -171,7 +172,7 @@ import {
   GatewayRuntimeStatus,
 } from '../utils/paymentGateway';
 
-const GITHUB_APK_WORKFLOW_YAML = `name: Build Updatable Android APK (Celiano)
+const GITHUB_APK_WORKFLOW_YAML = `name: Build Updatable Android APK (FRESHLY)
 
 on:
   workflow_dispatch:
@@ -295,7 +296,7 @@ jobs:
               "                        public void onPageFinished(WebView view, String url) {",
               "                            PrintManager printManager = (PrintManager) getSystemService(Context.PRINT_SERVICE);",
               "                            if (printManager != null) {",
-              "                                String safeJob = (jobName != null && !jobName.trim().isEmpty()) ? jobName : \\"Celiano_Report\\";",
+              "                                String safeJob = (jobName != null && !jobName.trim().isEmpty()) ? jobName : \\"FRESHLY_Report\\";",
               "                                PrintDocumentAdapter adapter = view.createPrintDocumentAdapter(safeJob);",
               "                                PrintAttributes.Builder attrBuilder = new PrintAttributes.Builder();",
               "                                if (htmlContent != null && htmlContent.contains(\\"A4 landscape\\")) {",
@@ -503,11 +504,11 @@ jobs:
           chmod +x gradlew
           if [ "\$USE_RELEASE_SIGNING" = "true" ]; then
             ./gradlew assembleRelease --no-daemon
-            APK_OUT="../Celiano-v\${RUN_NUM}-release-universal.apk"
+            APK_OUT="../FRESHLY-v\${RUN_NUM}-release-universal.apk"
             cp app/build/outputs/apk/release/app-release.apk "\$APK_OUT"
           else
             ./gradlew assembleDebug --no-daemon
-            APK_OUT="../Celiano-v\${RUN_NUM}-debug-universal.apk"
+            APK_OUT="../FRESHLY-v\${RUN_NUM}-debug-universal.apk"
             cp app/build/outputs/apk/debug/app-debug.apk "\$APK_OUT"
           fi
           unzip -t "\$APK_OUT" > /dev/null
@@ -525,7 +526,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: FRESHLY-Android-APK-v\${{ github.run_number }}
-          path: Celiano-v*-universal.apk
+          path: FRESHLY-v*-universal.apk
           retention-days: 90
 
       - name: Publish Direct Download APK to GitHub Releases
@@ -534,10 +535,10 @@ jobs:
           RUN_NUM: \${{ github.run_number }}
         run: |
           VERSION_CODE=\$((RUN_NUM + 1000000))
-          APK_FILE=\$(ls Celiano-v*-universal.apk | head -n 1)
+          APK_FILE=\$(ls FRESHLY-v*-universal.apk | head -n 1)
           if ! gh release create "v1.0.\${RUN_NUM}" "\$APK_FILE" \\
             --target "\${{ github.sha }}" \\
-            --title "Celiano v1.0.\${RUN_NUM}" \\
+            --title "FRESHLY v1.0.\${RUN_NUM}" \\
             --notes "Direct APK download (no ZIP needed). versionCode=\${VERSION_CODE}, release_signed=\${USE_RELEASE_SIGNING}." \\
             --latest; then
             echo "⚠️ Release creation skipped (check Repo Settings -> Actions -> Workflow permissions -> Read and write)." >> "\$GITHUB_STEP_SUMMARY"
@@ -908,6 +909,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const t = TRANSLATIONS[lang];
   const [activeTab, setActiveTab] = useState<AdminTab>(staffRole === 'barista' ? 'orders' : 'pos');
   const [orderFilter, setOrderFilter] = useState<'all' | OrderStatus>('all');
+  const [roomTabsView, setRoomTabsView] = useState(false);
+  const [settlingRoomKey, setSettlingRoomKey] = useState<string | null>(null);
+  const [togglingStockId, setTogglingStockId] = useState<string | null>(null);
+  const [showExtraOrderFilters, setShowExtraOrderFilters] = useState(false);
   const [seeding, setSeeding] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [refreshingOrders, setRefreshingOrders] = useState(false);
@@ -1104,8 +1109,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const handleDownloadApkBundle = () => {
     const apkConfig = {
       packageId: 'com.freshly.beveridge',
-      appName: 'Celiano',
-      fullBrandName: 'Celiano · Coffee & Drinks',
+      appName: 'FRESHLY',
+      fullBrandName: 'FRESHLY · Premier Beveridge Co',
       webDir: 'dist',
       bundledAllInOne: true,
       updatableInPlace: true,
@@ -1212,6 +1217,57 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     return orders.filter((o) => o.status === orderFilter);
   }, [orders, orderFilter]);
 
+  const openRoomTabs = useMemo(() => {
+    const groups = new Map<
+      string,
+      {
+        roomKey: string;
+        roomLabel: string;
+        orders: CafeOrder[];
+        totalEgp: number;
+        byCurrency: Partial<Record<Currency, number>>;
+        itemSummary: Array<{ name: string; qty: number }>;
+      }
+    >();
+    const itemMaps = new Map<string, Map<string, number>>();
+    for (const o of orders) {
+      if (o.status === 'cancelled') continue;
+      if (o.status === 'served' && o.paymentStatus === 'paid') continue;
+      const rawRoom = (o.tableNumber || '').trim();
+      const roomLabel = rawRoom || (lang === 'ar' ? 'بدون رقم' : 'Walk-in');
+      const roomKey = roomLabel.toLowerCase();
+      let g = groups.get(roomKey);
+      if (!g) {
+        g = {
+          roomKey,
+          roomLabel,
+          orders: [],
+          totalEgp: 0,
+          byCurrency: {},
+          itemSummary: [],
+        };
+        groups.set(roomKey, g);
+        itemMaps.set(roomKey, new Map<string, number>());
+      }
+      g.orders.push(o);
+      g.totalEgp += convertAmount(o.totalAmount, o.currency, 'EGP', settings);
+      g.byCurrency[o.currency] = Number(((g.byCurrency[o.currency] || 0) + o.totalAmount).toFixed(2));
+      const imap = itemMaps.get(roomKey)!;
+      for (const it of o.items) {
+        imap.set(it.name, (imap.get(it.name) || 0) + it.qty);
+      }
+    }
+    const result = Array.from(groups.values()).map((g) => {
+      const imap = itemMaps.get(g.roomKey);
+      g.totalEgp = Number(g.totalEgp.toFixed(2));
+      g.itemSummary = imap
+        ? Array.from(imap.entries()).map(([name, qty]) => ({ name, qty }))
+        : [];
+      return g;
+    });
+    return result.sort((a, b) => b.totalEgp - a.totalEgp);
+  }, [orders, settings, lang]);
+
   const reportBounds = useMemo(() => {
     const now = new Date();
     const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0).getTime();
@@ -1272,11 +1328,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     const perCurrencyTotals: Record<Currency, number> = { EGP: 0, EUR: 0, USD: 0 };
     const perCurrencyCounts: Record<Currency, number> = { EGP: 0, EUR: 0, USD: 0 };
     const treasuryByPaymentEgp: Record<PaymentMethod, number> = {
-      XPAY: 0,
       cash: 0,
       card: 0,
       apple_pay: 0,
       instapay: 0,
+      xpay: 0,
     };
     const totalRevenueInTarget = reportOrders.reduce((sum, o) => {
       perCurrencyTotals[o.currency] = (perCurrencyTotals[o.currency] || 0) + o.totalAmount;
@@ -1305,7 +1361,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     const lowStock = inventory.filter((i) => i.quantity <= i.minThreshold);
 
     const itemCounts: Record<string, { name: string; qty: number; rev: number }> = {};
-    const paymentBreakdown: Record<string, number> = { XPAY: 0, card: 0, apple_pay: 0, instapay: 0, cash: 0 };
+    const paymentBreakdown: Record<string, number> = { card: 0, apple_pay: 0, instapay: 0, xpay: 0, cash: 0 };
     for (const o of reportOrders) {
       paymentBreakdown[o.paymentMethod] = (paymentBreakdown[o.paymentMethod] || 0) + 1;
       for (const it of o.items) {
@@ -1385,7 +1441,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
   const liveShiftMetrics = useMemo(() => {
     const emptyCurr: Record<Currency, number> = { EGP: 0, EUR: 0, USD: 0 };
-    const emptyPay: Record<PaymentMethod, number> = { XPAY: 0, card: 0, apple_pay: 0, instapay: 0, cash: 0 };
+    const emptyPay: Record<PaymentMethod, number> = { card: 0, apple_pay: 0, instapay: 0, xpay: 0, cash: 0 };
     if (!openShift) {
       return {
         shiftOrders: [] as CafeOrder[],
@@ -1402,7 +1458,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       return getOrderTimestampMs(o.createdAt) >= openedMs;
     });
     const totalsByCurrency: Record<Currency, number> = { EGP: 0, EUR: 0, USD: 0 };
-    const totalsByPayment: Record<PaymentMethod, number> = { XPAY: 0, card: 0, apple_pay: 0, instapay: 0, cash: 0 };
+    const totalsByPayment: Record<PaymentMethod, number> = { card: 0, apple_pay: 0, instapay: 0, xpay: 0, cash: 0 };
     let totalConvertedEgp = 0;
     let cashSalesEgp = 0;
     for (const o of shiftOrders) {
@@ -1524,8 +1580,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             {isCapacitorNative() && (
               <div className="mt-3 p-3 rounded-xl bg-sky-50 border border-sky-200 text-xs text-[#0B4F6C] leading-relaxed">
                 {lang === 'ar'
-                  ? 'سيتم فتح متصفح Chrome لحظة لتأكيد حسابك في Google ثم إعادتك تلقائياً إلى تطبيق سيليانو.'
-                  : 'Chrome will open briefly to verify your Google account and return you automatically to Celiano.'}
+                  ? 'سيتم فتح متصفح Chrome لحظة لتأكيد حسابك في Google ثم إعادتك تلقائياً إلى تطبيق FRESHLY.'
+                  : 'Chrome will open briefly to verify your Google account and return you automatically to FRESHLY.'}
               </div>
             )}
             {authError && (
@@ -1639,7 +1695,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Celiano · Coffee & Drinks Menu</title>
+    <title>FRESHLY · Premier Beveridge Co Menu</title>
     <script>
       (function () {
         var targetBase = "${cleanTarget}";
@@ -1665,7 +1721,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   </head>
   <body>
     <div class="card">
-      <h1>Celiano</h1>
+      <h1>FRESHLY</h1>
       <p>جاري تحويلك الآن إلى المنيو المباشر...<br />Opening live menu...</p>
       <a id="go" href="${cleanTarget}">فتح المنيو الآن · Open Menu</a>
     </div>
@@ -1726,7 +1782,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
     const lanUrlForFooter =
       lanHubInfo?.primaryLanUrl || lanServerUrl || (typeof window !== 'undefined' ? window.location.origin : '');
-    const titleText = (settingsDraft.qrTitle || settingsDraft.cafeName || 'Celiano · Coffee & Drinks').slice(0, 48);
+    const titleText = (settingsDraft.qrTitle || settingsDraft.cafeName || 'FRESHLY · Premier Beveridge Co').slice(0, 48);
     const subtitleText = (
       settingsDraft.qrSubtitle ||
       (qrNetworkTarget === 'lan'
@@ -1765,14 +1821,14 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     const link = document.createElement('a');
     link.download =
       qrNetworkTarget === 'lan'
-        ? 'Celiano_LAN_WiFi_Menu_QR.png'
-        : 'Celiano_Unified_QR.png';
+        ? 'Freshly_LAN_WiFi_Menu_QR.png'
+        : 'Freshly_Premier_Beveridge_Co_Unified_QR.png';
     link.href = exportCanvas.toDataURL('image/png');
     link.click();
   };
 
   const buildCurrentReportArtifacts = (now: Date = new Date()) => {
-    const baseName = buildReportTimestampedName(`Celiano_Report_${reportPeriod}`, now);
+    const baseName = buildReportTimestampedName(`FRESHLY_Report_${reportPeriod}`, now);
     const htmlBuild = buildAnalyticsReportHtml({
       settings,
       lang,
@@ -1897,7 +1953,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       const now = new Date();
       const jobName = existingEntry?.filename
         ? existingEntry.filename.replace(/\.html$/i, '')
-        : buildReportTimestampedName(`Celiano_Report_${reportPeriod}`, now);
+        : buildReportTimestampedName(`FRESHLY_Report_${reportPeriod}`, now);
       const htmlToPrint = existingEntry
         ? existingEntry.htmlContent
         : buildCurrentReportArtifacts(now).html;
@@ -1925,7 +1981,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
   const handlePrintShiftZReport = async (shift: ShiftReport) => {
     const now = new Date();
-    const jobName = buildReportTimestampedName(`Celiano_ZReport_${shift.shiftNumber}`, now);
+    const jobName = buildReportTimestampedName(`FRESHLY_ZReport_${shift.shiftNumber}`, now);
     const html = buildShiftZReportHtml({
       shift,
       settings,
@@ -2116,14 +2172,15 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             className={`min-h-[40px] px-3.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
               soundUnlocked
                 ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 animate-pulse'
+                : 'border-sky-200 bg-sky-50 text-[#05384C] hover:bg-sky-100'
             }`}
+            title={lang === 'ar' ? 'الصوت تلقائي — اضغط لاختبار النغمة' : 'Auto sound armed — tap to test chime'}
           >
-            <BellRing className={`w-3.5 h-3.5 ${soundUnlocked ? 'text-emerald-600' : 'text-amber-700'}`} />
+            <BellRing className={`w-3.5 h-3.5 ${soundUnlocked ? 'text-emerald-600' : 'text-[#05384C]'}`} />
             <span>
               {soundUnlocked
-                ? (lang === 'ar' ? 'الصوت مفعّل' : 'Sound Active')
-                : (lang === 'ar' ? 'تفعيل صوت الطلبات' : 'Enable Sound')}
+                ? (lang === 'ar' ? 'الصوت تلقائي (مفعّل)' : 'Auto Sound ON')
+                : (lang === 'ar' ? 'الصوت تلقائي · اختبار' : 'Sound Auto · Test')}
             </span>
           </button>
           {effectivePerms.menu && (
@@ -2363,34 +2420,100 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
-              {(['all', 'pending', 'preparing', 'ready', 'on_hold', 'served', 'cancelled'] as const).map((st) => (
+              {(['all', 'pending', 'on_hold', 'served'] as const).map((st) => (
                 <button
                   key={st}
-                  onClick={() => setOrderFilter(st)}
-                  className={`min-h-[38px] px-3.5 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
-                    orderFilter === st
-                      ? 'bg-[#0284C7] text-white'
+                  onClick={() => {
+                    setRoomTabsView(false);
+                    setOrderFilter(st);
+                  }}
+                  className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                    !roomTabsView && orderFilter === st
+                      ? 'bg-[#05384C] text-[#F7D774]'
                       : 'bg-white border border-sky-100 text-slate-600 hover:bg-sky-50'
                   }`}
                 >
                   {st === 'all'
                     ? t.allCategories
                     : st === 'pending'
-                      ? t.statusPending
-                      : st === 'preparing'
-                        ? t.statusPreparing
-                        : st === 'ready'
-                          ? t.statusReady
-                          : st === 'on_hold'
-                            ? `${t.statusOnHold} (${heldOrders.length})`
-                            : st === 'served'
-                              ? t.statusServed
-                              : t.statusCancelled}
+                      ? `${t.statusPending} (${pendingOrders.length})`
+                      : st === 'on_hold'
+                        ? `${t.statusOnHold} (${heldOrders.length})`
+                        : t.statusServed}
                 </button>
               ))}
+              <button
+                type="button"
+                onClick={() => setRoomTabsView((prev) => !prev)}
+                className={`min-h-[38px] px-3.5 rounded-xl text-xs font-extrabold transition-colors cursor-pointer flex items-center gap-1.5 border ${
+                  roomTabsView
+                    ? 'bg-[#05384C] text-[#F7D774] border-[#05384C]'
+                    : 'bg-amber-50 border-amber-300 text-amber-950 hover:bg-amber-100'
+                }`}
+              >
+                <Receipt className="w-3.5 h-3.5" />
+                <span>
+                  {lang === 'ar'
+                    ? `حسابات الغرف (${openRoomTabs.length})`
+                    : `Room Tabs (${openRoomTabs.length})`}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowExtraOrderFilters((prev) => !prev)}
+                className={`min-h-[38px] px-3 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
+                  showExtraOrderFilters ||
+                  orderFilter === 'preparing' ||
+                  orderFilter === 'ready' ||
+                  orderFilter === 'cancelled'
+                    ? 'bg-sky-50 border-[#0284C7] text-[#05384C]'
+                    : 'bg-white border-sky-100 text-slate-500 hover:bg-sky-50'
+                }`}
+              >
+                {lang === 'ar'
+                  ? (showExtraOrderFilters ? 'إخفاء المراحل' : 'فلاتر إضافية +')
+                  : (showExtraOrderFilters ? 'Hide Stages' : 'More Filters +')}
+              </button>
+              {(showExtraOrderFilters ||
+                orderFilter === 'preparing' ||
+                orderFilter === 'ready' ||
+                orderFilter === 'cancelled') &&
+                (['preparing', 'ready', 'cancelled'] as const).map((st) => (
+                  <button
+                    key={st}
+                    onClick={() => setOrderFilter(st)}
+                    className={`min-h-[38px] px-3 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
+                      orderFilter === st
+                        ? 'bg-[#0284C7] text-white'
+                        : 'bg-white border border-sky-100 text-slate-600 hover:bg-sky-50'
+                    }`}
+                  >
+                    {st === 'preparing'
+                      ? t.statusPreparing
+                      : st === 'ready'
+                        ? t.statusReady
+                        : t.statusCancelled}
+                  </button>
+                ))}
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {(() => {
+                const lastOrder = orders.find((o) => o.status !== 'cancelled');
+                if (!lastOrder) return null;
+                return (
+                  <button
+                    type="button"
+                    onClick={() => onOpenReceipt(lastOrder)}
+                    className="min-h-[40px] px-3.5 rounded-xl bg-[#05384C] text-[#F7D774] text-xs font-extrabold flex items-center gap-1.5 hover:brightness-110 cursor-pointer shadow-xs"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>
+                      {lang === 'ar' ? 'إعادة طباعة آخر فاتورة' : 'Reprint Last Receipt'}
+                    </span>
+                  </button>
+                );
+              })()}
               {isAdmin && onRefreshOrders && (
                 <button
                   type="button"
@@ -2469,7 +2592,111 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             </div>
           </div>
 
-          {filteredOrders.length === 0 ? (
+          {roomTabsView ? (
+            openRoomTabs.length === 0 ? (
+              <div className="bg-white border border-sky-100 rounded-2xl p-10 text-center text-sm text-slate-500">
+                {lang === 'ar'
+                  ? 'لا توجد حسابات غرف مفتوحة حالياً'
+                  : 'No open room tabs right now.'}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {openRoomTabs.map((tab) => {
+                  const isSettling = settlingRoomKey === tab.roomKey;
+                  const currEntries = Object.entries(tab.byCurrency) as Array<[Currency, number]>;
+                  const handleSettleRoom = async (method: 'cash' | 'card') => {
+                    if (isSettling) return;
+                    setSettlingRoomKey(tab.roomKey);
+                    try {
+                      const batchRef = `ROOM-${tab.roomLabel}-${Date.now().toString().slice(-5)}`;
+                      for (const ord of tab.orders) {
+                        await onUpdateOrderStatus(ord, 'served', 'paid', {
+                          paymentMethod: method,
+                          paymentRef: batchRef,
+                        });
+                      }
+                    } finally {
+                      setSettlingRoomKey(null);
+                    }
+                  };
+                  return (
+                    <div
+                      key={tab.roomKey}
+                      className="bg-white rounded-2xl p-5 space-y-4 shadow-xs border-2 border-[#05384C]/20"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                            {lang === 'ar' ? 'حساب الغرفة / الطاولة' : 'Room / Table Tab'}
+                          </div>
+                          <h4 className="text-lg font-extrabold text-[#05384C] mt-0.5">
+                            {t.roomLabel} {tab.roomLabel}
+                          </h4>
+                          <div className="text-xs text-slate-500 mt-0.5">
+                            {lang === 'ar'
+                              ? `${tab.orders.length} طلبات مفتوحة`
+                              : `${tab.orders.length} open order${tab.orders.length === 1 ? '' : 's'}`}
+                          </div>
+                        </div>
+                        <div className="text-end">
+                          <div className="text-lg font-extrabold text-[#05384C] tabular-nums">
+                            {formatMoney(tab.totalEgp, 'EGP', lang)}
+                          </div>
+                          {currEntries.length > 0 && (
+                            <div className="text-[11px] text-slate-500 font-mono-tabular mt-0.5">
+                              {currEntries.map(([c, v]) => formatMoney(v, c, lang)).join(' · ')}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl bg-[#F4FAFC] border border-sky-100 p-3 space-y-1.5 text-xs">
+                        {tab.itemSummary.map((line) => (
+                          <div key={line.name} className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-[#06283D] truncate">
+                              {line.qty}× {line.name}
+                            </span>
+                          </div>
+                        ))}
+                        <div className="pt-1.5 mt-1.5 border-t border-sky-200/70 text-[11px] text-slate-500 font-mono-tabular">
+                          {tab.orders.map((o) => `#${o.orderNumber}`).join(' · ')}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={isSettling}
+                          onClick={() => handleSettleRoom('cash')}
+                          className="flex-1 min-h-[42px] px-3 rounded-xl bg-emerald-600 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 hover:bg-emerald-700 disabled:opacity-60 cursor-pointer"
+                        >
+                          <Wallet className="w-4 h-4" />
+                          <span>
+                            {lang === 'ar'
+                              ? 'تصفية الغرفة (كاش)'
+                              : 'Settle Room (Cash)'}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isSettling}
+                          onClick={() => handleSettleRoom('card')}
+                          className="flex-1 min-h-[42px] px-3 rounded-xl bg-[#05384C] text-[#F7D774] text-xs font-extrabold flex items-center justify-center gap-1.5 hover:brightness-110 disabled:opacity-60 cursor-pointer"
+                        >
+                          <CreditCard className="w-4 h-4" />
+                          <span>
+                            {lang === 'ar'
+                              ? 'تصفية الغرفة (فيزا)'
+                              : 'Settle Room (Card)'}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )
+          ) : filteredOrders.length === 0 ? (
             <div className="bg-white border border-sky-100 rounded-2xl p-10 text-center text-sm text-slate-500">
               {t.noActiveOrder}
             </div>
@@ -2478,18 +2705,13 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               {filteredOrders.map((order) => {
                 const eq = getAllCurrencyEquivalents(order.totalAmount, order.currency, settings);
                 const isFreshArrival = newOrderIds.includes(order.id);
-                const isAwaitingXpay =
-                  order.paymentMethod === 'XPAY' &&
-                  order.paymentStatus === 'PENDING_VERIFICATION';
                 return (
                   <div
                     key={order.id}
                     className={`bg-white rounded-2xl p-5 space-y-4 shadow-xs border-2 transition-all ${
-                      isAwaitingXpay
-                        ? 'border-[#D49B2A] ring-2 ring-[#FCE588]/60'
-                        : isFreshArrival
-                          ? 'freshly-new-order-card border-[#0284C7]'
-                          : 'border-sky-100'
+                      isFreshArrival
+                        ? 'freshly-new-order-card border-[#0284C7]'
+                        : 'border-sky-100'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-3">
@@ -2544,23 +2766,25 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                                       ? t.statusServed
                                       : t.statusCancelled}
                           </span>
-                          <span
-                            className={`px-2.5 py-0.5 rounded-md text-[10px] font-extrabold border ${
-                              order.paymentStatus === 'paid'
-                                ? 'bg-emerald-50/70 text-emerald-700 border-emerald-200/80'
-                                : order.paymentStatus === 'PENDING_VERIFICATION'
-                                  ? 'bg-[#05384C] text-[#FCE588] border-[#D49B2A]'
-                                  : order.paymentStatus === 'pending_gateway'
+                          {order.paymentMethod === 'xpay' && order.paymentStatus === 'pending_verification' ? (
+                            <span className="px-2.5 py-0.5 rounded-md text-[10px] font-extrabold border bg-amber-100 text-amber-950 border-amber-400">
+                              {getXPayPendingLabel(lang)}
+                            </span>
+                          ) : (
+                            <span
+                              className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                                order.paymentStatus === 'paid'
+                                  ? 'bg-emerald-50/70 text-emerald-700 border-emerald-200/80'
+                                  : order.paymentStatus === 'pending_gateway' || order.paymentStatus === 'pending_verification'
                                     ? 'bg-amber-50/70 text-amber-800 border-amber-200/80'
                                     : 'bg-slate-50 text-slate-600 border-slate-200'
-                            }`}
-                          >
-                            {order.paymentStatus === 'PENDING_VERIFICATION'
-                              ? t.xpayAwaitingBadge
-                              : order.paymentMethod === 'XPAY'
-                                ? `XPay · ${order.paymentStatus}`
+                              }`}
+                            >
+                              {order.paymentMethod === 'xpay' && order.paymentStatus === 'paid'
+                                ? (lang === 'ar' ? 'XPay مدفوع ✓' : 'XPay Paid ✓')
                                 : order.paymentStatus}
-                          </span>
+                            </span>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -2582,18 +2806,20 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
+                      {/* 1. Confirm / Receive Order */}
                       {order.status === 'pending' && (
                         <button
                           onClick={() => onUpdateOrderStatus(order, 'preparing')}
-                          className="min-h-[38px] px-3 rounded-lg bg-[#0284C7] text-white text-xs font-medium hover:bg-[#0369A1] cursor-pointer"
+                          className="min-h-[38px] px-3 rounded-lg bg-[#05384C] text-[#F7D774] text-xs font-extrabold flex items-center gap-1 hover:brightness-110 cursor-pointer"
                         >
-                          {t.markPreparing}
+                          <Check className="w-3.5 h-3.5" />
+                          <span>{lang === 'ar' ? 'تأكيد واستلام' : 'Confirm Order'}</span>
                         </button>
                       )}
                       {order.status === 'preparing' && (
                         <button
                           onClick={() => onUpdateOrderStatus(order, 'ready')}
-                          className="min-h-[38px] px-3 rounded-lg bg-emerald-600 text-white text-xs font-medium hover:bg-emerald-700 cursor-pointer"
+                          className="min-h-[38px] px-3 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 cursor-pointer"
                         >
                           {t.markReady}
                         </button>
@@ -2601,11 +2827,65 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       {order.status === 'ready' && (
                         <button
                           onClick={() => onUpdateOrderStatus(order, 'served')}
-                          className="min-h-[38px] px-3 rounded-lg bg-[#0B4F6C] text-white text-xs font-medium hover:bg-[#06283D] cursor-pointer"
+                          className="min-h-[38px] px-3 rounded-lg bg-[#0B4F6C] text-white text-xs font-bold hover:bg-[#06283D] cursor-pointer"
                         >
                           {t.markServed}
                         </button>
                       )}
+
+                      {/* 2. Distinct 1-Click Mark as Paid for XPay awaiting confirmation */}
+                      {canEditInvoices &&
+                        order.paymentMethod === 'xpay' &&
+                        order.paymentStatus === 'pending_verification' &&
+                        order.status !== 'cancelled' && (
+                          <button
+                            onClick={() =>
+                              onUpdateOrderStatus(order, order.status === 'on_hold' ? 'served' : order.status, 'paid', {
+                                paymentMethod: 'xpay',
+                                paymentRef: `XPAY-VERIFIED-${order.orderNumber}`,
+                              })
+                            }
+                            className="min-h-[38px] px-3.5 rounded-lg bg-emerald-600 text-white text-xs font-extrabold flex items-center gap-1.5 hover:bg-emerald-700 cursor-pointer shadow-xs"
+                          >
+                            <CheckCircle2 className="w-4 h-4" />
+                            <span>{lang === 'ar' ? 'تم الدفع (XPay)' : 'Mark as Paid'}</span>
+                          </button>
+                        )}
+
+                      {/* 3. One-Tap Quick Pay (Cash / Card) */}
+                      {canEditInvoices &&
+                        order.status !== 'cancelled' &&
+                        order.paymentStatus !== 'paid' &&
+                        order.paymentMethod !== 'xpay' && (
+                          <>
+                            <button
+                              onClick={() =>
+                                onUpdateOrderStatus(order, 'served', 'paid', {
+                                  paymentMethod: 'cash',
+                                  paymentRef: `CASH-${order.orderNumber}`,
+                                })
+                              }
+                              className="min-h-[38px] px-3 rounded-lg bg-emerald-600 text-white text-xs font-bold flex items-center gap-1 hover:bg-emerald-700 cursor-pointer"
+                            >
+                              <Wallet className="w-3.5 h-3.5" />
+                              <span>{t.settleOrderCash}</span>
+                            </button>
+                            <button
+                              onClick={() =>
+                                onUpdateOrderStatus(order, 'served', 'paid', {
+                                  paymentMethod: 'card',
+                                  paymentRef: `VISA-${order.orderNumber}`,
+                                })
+                              }
+                              className="min-h-[38px] px-3 rounded-lg bg-[#0F479C] text-white text-xs font-bold flex items-center gap-1 hover:brightness-110 cursor-pointer"
+                            >
+                              <CreditCard className="w-3.5 h-3.5" />
+                              <span>{t.settleOrderCard}</span>
+                            </button>
+                          </>
+                        )}
+
+                      {/* 4. Hold (معلق لحين السداد) / Resume */}
                       {canEditInvoices &&
                         order.status !== 'on_hold' &&
                         order.status !== 'cancelled' &&
@@ -2615,8 +2895,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                               onUpdateOrderStatus(
                                 order,
                                 'on_hold',
-                                order.paymentMethod === 'XPAY'
-                                  ? 'PENDING_VERIFICATION'
+                                order.paymentMethod === 'xpay'
+                                  ? 'pending_verification'
                                   : order.paymentMethod === 'card'
                                     ? 'pending_gateway'
                                     : 'pending_cash'
@@ -2629,81 +2909,35 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           </button>
                         )}
                       {order.status === 'on_hold' && (
-                        <>
-                          <button
-                            onClick={() =>
-                              onUpdateOrderStatus(order, 'served', 'paid', {
-                                paymentMethod: 'cash',
-                                paymentRef: `CASH-${order.orderNumber}`,
-                              })
-                            }
-                            className="min-h-[38px] px-3 rounded-lg bg-emerald-600 text-white text-xs font-bold flex items-center gap-1 hover:bg-emerald-700 cursor-pointer"
-                          >
-                            <Wallet className="w-3.5 h-3.5" />
-                            <span>{t.settleOrderCash}</span>
-                          </button>
-                          <button
-                            onClick={() =>
-                              onUpdateOrderStatus(order, 'served', 'paid', {
-                                paymentMethod: 'card',
-                                paymentRef: `VISA-${order.orderNumber}`,
-                              })
-                            }
-                            className="min-h-[38px] px-3 rounded-lg bg-[#0F479C] text-white text-xs font-bold flex items-center gap-1 hover:brightness-110 cursor-pointer"
-                          >
-                            <CreditCard className="w-3.5 h-3.5" />
-                            <span>{t.settleOrderCard}</span>
-                          </button>
-                          <button
-                            onClick={() => onUpdateOrderStatus(order, 'preparing')}
-                            className="min-h-[38px] px-3 rounded-lg border border-sky-200 bg-white text-[#0B4F6C] text-xs font-semibold flex items-center gap-1 hover:bg-sky-50 cursor-pointer"
-                          >
-                            <PlayCircle className="w-3.5 h-3.5" />
-                            <span>{t.resumeOrder}</span>
-                          </button>
-                        </>
+                        <button
+                          onClick={() => onUpdateOrderStatus(order, 'preparing')}
+                          className="min-h-[38px] px-3 rounded-lg border border-sky-200 bg-white text-[#0B4F6C] text-xs font-semibold flex items-center gap-1 hover:bg-sky-50 cursor-pointer"
+                        >
+                          <PlayCircle className="w-3.5 h-3.5" />
+                          <span>{t.resumeOrder}</span>
+                        </button>
                       )}
                       {canEditInvoices &&
                         order.status !== 'on_hold' &&
-                        (order.paymentStatus === 'PENDING_VERIFICATION' ||
-                          order.paymentStatus === 'pending_cash' ||
-                          order.paymentStatus === 'pending_gateway') && (
-                        <>
-                          {order.paymentMethod === 'card' && order.paymentStatus === 'pending_gateway' && (() => {
-                            const handoff = buildSoftPosHandoff({
-                              provider: settings.nfcSoftPosProvider || 'paymob_tap',
-                              amount: order.totalAmount,
-                              currency: order.currency,
-                              orderNumber: order.orderNumber,
-                            });
-                            return handoff.deepLinkUrl ? (
-                              <a
-                                href={handoff.deepLinkUrl}
-                                className="min-h-[38px] px-3 rounded-lg bg-[#0284C7] text-white text-xs font-semibold flex items-center gap-1 hover:bg-[#0369A1]"
-                              >
-                                <CreditCard className="w-3.5 h-3.5" />
-                                <span>{lang === 'ar' ? 'سحب فيزا NFC' : 'Charge NFC'}</span>
-                              </a>
-                            ) : null;
-                          })()}
-                          <button
-                            onClick={() => onUpdateOrderStatus(order, order.status, 'paid')}
-                            className={
-                              order.paymentStatus === 'PENDING_VERIFICATION'
-                                ? 'min-h-[38px] px-3.5 rounded-lg bg-gradient-to-b from-[#FCE588] to-[#D49B2A] text-[#05384C] text-xs font-extrabold shadow-xs hover:brightness-105 cursor-pointer'
-                                : 'min-h-[38px] px-3 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 text-xs font-medium cursor-pointer'
-                            }
-                          >
-                            {order.paymentStatus === 'PENDING_VERIFICATION'
-                              ? t.xpayMarkPaid
-                              : order.paymentStatus === 'pending_gateway'
-                                ? lang === 'ar'
-                                  ? 'تأكيد تحصيل الفيزا'
-                                  : 'Confirm Card Paid'
-                                : t.markPaid}
-                          </button>
-                        </>
-                      )}
+                        order.paymentMethod === 'card' &&
+                        order.paymentStatus === 'pending_gateway' &&
+                        (() => {
+                          const handoff = buildSoftPosHandoff({
+                            provider: settings.nfcSoftPosProvider || 'paymob_tap',
+                            amount: order.totalAmount,
+                            currency: order.currency,
+                            orderNumber: order.orderNumber,
+                          });
+                          return handoff.deepLinkUrl ? (
+                            <a
+                              href={handoff.deepLinkUrl}
+                              className="min-h-[38px] px-3 rounded-lg bg-[#0284C7] text-white text-xs font-semibold flex items-center gap-1 hover:bg-[#0369A1]"
+                            >
+                              <CreditCard className="w-3.5 h-3.5" />
+                              <span>{lang === 'ar' ? 'سحب فيزا NFC' : 'Charge NFC'}</span>
+                            </a>
+                          ) : null;
+                        })()}
                       {canEditInvoices && (
                         <button
                           onClick={() => {
@@ -3444,7 +3678,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 return (
                   <div
                     key={item.id}
-                    className="bg-white border border-sky-100 rounded-2xl overflow-hidden flex flex-col justify-between"
+                    className={`bg-white border rounded-2xl overflow-hidden flex flex-col justify-between transition-all ${
+                      item.available ? 'border-sky-100' : 'border-rose-200 bg-rose-50/30'
+                    }`}
                   >
                     <div>
                       <div className="aspect-[4/3] bg-sky-50 relative">
@@ -3453,12 +3689,24 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           alt={getItemName(item, lang)}
                           loading="lazy"
                           referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover"
+                          className={`w-full h-full object-cover transition-opacity ${
+                            item.available ? '' : 'opacity-45 grayscale'
+                          }`}
                         />
+                        {!item.available && (
+                          <div className="absolute inset-x-3 bottom-3 px-2.5 py-1.5 rounded-lg bg-rose-700/95 text-white text-[11px] font-extrabold text-center tracking-wide">
+                            {lang === 'ar' ? 'غير متوفر' : 'OUT OF STOCK'}
+                          </div>
+                        )}
                       </div>
                       <div className="p-4">
                         <div className="text-xs text-slate-500">
-                          {cat ? getCategoryName(cat, lang) : ''} · {item.available ? 'Active' : 'Hidden'}
+                          {cat ? getCategoryName(cat, lang) : ''} ·{' '}
+                          <span className={item.available ? 'text-emerald-700 font-semibold' : 'text-rose-700 font-bold'}>
+                            {item.available
+                              ? lang === 'ar' ? 'متوفر' : 'Available'
+                              : lang === 'ar' ? 'غير متوفر' : 'Out of Stock'}
+                          </span>
                         </div>
                         <div className="text-sm font-bold text-[#06283D] mt-1">
                           {getItemName(item, lang)}
@@ -3468,27 +3716,53 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         </div>
                       </div>
                     </div>
-                    <div className="px-4 pb-4 flex items-center gap-2">
+                    <div className="px-4 pb-4 space-y-2">
                       <button
-                        onClick={() => setQuickPriceItem({ ...item })}
-                        className="min-h-[40px] px-3 rounded-xl bg-[#0B4F6C] text-white text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-[#06283D] cursor-pointer"
+                        type="button"
+                        disabled={togglingStockId === item.id}
+                        onClick={async () => {
+                          setTogglingStockId(item.id);
+                          try {
+                            await onSaveMenuItem({ ...item, available: !item.available });
+                          } finally {
+                            setTogglingStockId(null);
+                          }
+                        }}
+                        className={`w-full min-h-[38px] px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60 border ${
+                          item.available
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-rose-50 hover:border-rose-200 hover:text-rose-700'
+                            : 'bg-rose-600 border-rose-700 text-white hover:bg-emerald-600 hover:border-emerald-700'
+                        }`}
                       >
-                        <Edit3 className="w-3.5 h-3.5" />
-                        <span>{t.editPrice}</span>
+                        {item.available ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                        <span>
+                          {item.available
+                            ? lang === 'ar' ? 'متوفر · إيقاف مؤقت' : 'Available · Mark Out'
+                            : lang === 'ar' ? 'غير متوفر · إتاحة الآن' : 'Out of Stock · Restore'}
+                        </span>
                       </button>
-                      <button
-                        onClick={() => setEditingItem({ ...item })}
-                        className="flex-1 min-h-[40px] rounded-xl bg-sky-50 border border-sky-200 text-[#0B4F6C] text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-sky-100 cursor-pointer"
-                      >
-                        <span>{t.editMenuItem}</span>
-                      </button>
-                      <button
-                        onClick={() => onDeleteMenuItem(item.id)}
-                        className="min-h-[40px] min-w-[40px] rounded-xl border border-rose-200 text-rose-600 flex items-center justify-center hover:bg-rose-50 cursor-pointer"
-                        aria-label={t.deleteItem}
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => setQuickPriceItem({ ...item })}
+                          className="min-h-[40px] px-3 rounded-xl bg-[#0B4F6C] text-white text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-[#06283D] cursor-pointer"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          <span>{t.editPrice}</span>
+                        </button>
+                        <button
+                          onClick={() => setEditingItem({ ...item })}
+                          className="flex-1 min-h-[40px] rounded-xl bg-sky-50 border border-sky-200 text-[#0B4F6C] text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-sky-100 cursor-pointer"
+                        >
+                          <span>{t.editMenuItem}</span>
+                        </button>
+                        <button
+                          onClick={() => onDeleteMenuItem(item.id)}
+                          className="min-h-[40px] min-w-[40px] rounded-xl border border-rose-200 text-rose-600 flex items-center justify-center hover:bg-rose-50 cursor-pointer"
+                          aria-label={t.deleteItem}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
                   </div>
                 );
@@ -4124,7 +4398,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-sky-100">
-                      {(['cash', 'XPAY', 'card', 'apple_pay', 'instapay'] as PaymentMethod[]).map((method) => (
+                      {(['cash', 'card', 'apple_pay', 'instapay'] as PaymentMethod[]).map((method) => (
                         <tr
                           key={method}
                           className="odd:bg-white even:bg-sky-50/85 hover:bg-sky-100/60"
@@ -4542,8 +4816,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 </h4>
                 <p className="text-[11px] text-slate-500 mt-1">
                   {lang === 'ar'
-                    ? 'يحفظ التطبيق التقارير في الأرشيف المحلي هنا + يصدرها بملف يحمل تاريخ ووقت الحفظ إلى مجلد التنزيلات (Downloads) أو Documents/Celiano-Reports على الهاتف.'
-                    : 'Reports are stored in this local app archive AND exported with a timestamped filename to Downloads or Documents/Celiano-Reports.'}
+                    ? 'يحفظ التطبيق التقارير في الأرشيف المحلي هنا + يصدرها بملف يحمل تاريخ ووقت الحفظ إلى مجلد التنزيلات (Downloads) أو Documents/FRESHLY-Reports على الهاتف.'
+                    : 'Reports are stored in this local app archive AND exported with a timestamped filename to Downloads or Documents/FRESHLY-Reports.'}
                 </p>
               </div>
             </div>
@@ -4581,7 +4855,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       >
                         <td className="py-2.5 px-3">
                           <div className="font-mono-tabular font-bold text-[#06283D] text-[11px]">
-                            {entry.filename || `${buildReportTimestampedName(`Celiano_Report_${entry.period}`, new Date(entry.savedAtIso))}.html`}
+                            {entry.filename || `${buildReportTimestampedName(`FRESHLY_Report_${entry.period}`, new Date(entry.savedAtIso))}.html`}
                           </div>
                           <div className="text-[10px] text-slate-500">
                             {new Date(entry.savedAtIso).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-US')}
@@ -4621,7 +4895,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                               onClick={async () => {
                                 const fn =
                                   entry.filename ||
-                                  `${buildReportTimestampedName(`Celiano_Report_${entry.period}`, new Date(entry.savedAtIso))}.html`;
+                                  `${buildReportTimestampedName(`FRESHLY_Report_${entry.period}`, new Date(entry.savedAtIso))}.html`;
                                 const res = await exportTextFile(
                                   fn,
                                   entry.htmlContent,
@@ -7740,7 +8014,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   onChange={(e) =>
                     setSettingsDraft({ ...settingsDraft, gatewayMerchantLabel: e.target.value })
                   }
-                  placeholder="Celiano · Coffee & Drinks"
+                  placeholder="FRESHLY · Premier Beveridge Co"
                   className="w-full min-h-[40px] px-3 rounded-xl border border-sky-200 bg-white text-sm"
                 />
               </div>
@@ -8157,8 +8431,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               </p>
               <p className="leading-relaxed">
                 {lang === 'ar'
-                  ? '3) تثبيت تطبيق الإدارة على الآيفون (iOS): افتح رابط /admin-app في متصفح Safari ثم اضغط مشاركة ← إضافة إلى الشاشة الرئيسية لتثبيت أيقونة Celiano Admin المستقلة.'
-                  : '3) iPhone (iOS) Admin App: Open /admin-app in Safari, tap Share → Add to Home Screen to install the standalone Celiano Admin app.'}
+                  ? '3) تثبيت تطبيق الإدارة على الآيفون (iOS): افتح رابط /admin-app في متصفح Safari ثم اضغط مشاركة ← إضافة إلى الشاشة الرئيسية لتثبيت أيقونة FRESHLY Admin المستقلة.'
+                  : '3) iPhone (iOS) Admin App: Open /admin-app in Safari, tap Share → Add to Home Screen to install the standalone FRESHLY Admin app.'}
               </p>
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <a
@@ -8515,102 +8789,167 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             </div>
 
             {/* Formatted Printable Z-Report Preview */}
-            {previewShift && (
-              <div
-                id="formatted-shift-print-area"
-                className="bg-white border border-sky-100 rounded-2xl p-6 space-y-5"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-4 border-b border-sky-100 pb-4">
-                  <div className="flex items-center gap-3">
-                    <CoastalLogo palette={settings.logoPalette} logoUrl={settings.logoUrl} size={42} />
-                    <div>
-                      <h3 className="text-base font-bold text-[#06283D]">
-                        {settings.cafeName} · {previewShift.shiftNumber}
-                      </h3>
-                      <div className="text-xs text-slate-500">
-                        Z-Report ({previewShift.status.toUpperCase()}) · Opened by {previewShift.openedBy}
-                        {previewShift.closedBy ? ` · Closed by ${previewShift.closedBy}` : ''}
+            {previewShift && (() => {
+              const cashTotal = previewShift.totalsByPayment?.cash || 0;
+              const cardTotal = previewShift.totalsByPayment?.card || 0;
+              const xpayTotal = previewShift.totalsByPayment?.xpay || 0;
+              const totalSalesEgp = previewShift.totalConvertedEgp || 0;
+              const heldCount = heldOrders.length;
+              const waLines = [
+                `${settings.cafeName} — Z-Report`,
+                `Shift: ${previewShift.shiftNumber} (${previewShift.status.toUpperCase()})`,
+                `Cash / الكاش: ${cashTotal.toFixed(2)} EGP`,
+                `Card / الفيزا: ${cardTotal.toFixed(2)} EGP`,
+                ...(xpayTotal > 0 ? [`XPay: ${xpayTotal.toFixed(2)} EGP`] : []),
+                `Held Orders / المعلق: ${heldCount}`,
+                `Total Sales / إجمالي المبيعات: ${totalSalesEgp.toFixed(2)} EGP`,
+                `Orders: ${previewShift.totalOrders}`,
+                `Cash Variance: ${previewShift.varianceEgp > 0 ? '+' : ''}${previewShift.varianceEgp.toFixed(2)} EGP`,
+              ];
+              const whatsappShareHref = `https://wa.me/?text=${encodeURIComponent(waLines.join('\n'))}`;
+              return (
+                <div
+                  id="formatted-shift-print-area"
+                  className="bg-white border border-sky-100 rounded-2xl p-6 space-y-5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-4 border-b border-sky-100 pb-4">
+                    <div className="flex items-center gap-3">
+                      <CoastalLogo palette={settings.logoPalette} logoUrl={settings.logoUrl} size={42} />
+                      <div>
+                        <h3 className="text-base font-bold text-[#06283D]">
+                          {settings.cafeName} · {previewShift.shiftNumber}
+                        </h3>
+                        <div className="text-xs text-slate-500">
+                          Z-Report ({previewShift.status.toUpperCase()}) · Opened by {previewShift.openedBy}
+                          {previewShift.closedBy ? ` · Closed by ${previewShift.closedBy}` : ''}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 no-print">
+                      <button
+                        type="button"
+                        onClick={() => handlePrintShiftZReport(previewShift)}
+                        className="min-h-[38px] px-4 rounded-xl bg-[#05384C] text-[#F7D774] text-xs font-extrabold flex items-center gap-1.5 hover:brightness-110 cursor-pointer"
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                        <span>{t.printZReport}</span>
+                      </button>
+                      <a
+                        href={whatsappShareHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="min-h-[38px] px-4 rounded-xl bg-emerald-600 text-white text-xs font-extrabold flex items-center gap-1.5 hover:bg-emerald-700"
+                      >
+                        <Share2 className="w-3.5 h-3.5" />
+                        <span>{lang === 'ar' ? 'مشاركة واتساب' : 'Share on WhatsApp'}</span>
+                      </a>
+                    </div>
+                  </div>
+
+                  {/* Simplified 4-Metric Z-Report Summary */}
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                    <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200">
+                      <div className="text-emerald-800 font-semibold">
+                        {lang === 'ar' ? 'إجمالي الكاش' : 'Total Cash'}
+                      </div>
+                      <div className="text-lg font-extrabold text-emerald-950 tabular-nums mt-1">
+                        {formatMoney(cashTotal, 'EGP', lang)}
+                      </div>
+                    </div>
+                    <div className="p-4 rounded-xl bg-sky-50 border border-sky-200">
+                      <div className="text-sky-800 font-semibold">
+                        {lang === 'ar' ? 'إجمالي الفيزا' : 'Total Card'}
+                      </div>
+                      <div className="text-lg font-extrabold text-[#05384C] tabular-nums mt-1">
+                        {formatMoney(cardTotal, 'EGP', lang)}
+                      </div>
+                    </div>
+                    <div className={`p-4 rounded-xl border ${heldCount > 0 ? 'bg-amber-50 border-amber-300' : 'bg-slate-50 border-slate-200'}`}>
+                      <div className={heldCount > 0 ? 'text-amber-900 font-semibold' : 'text-slate-600 font-semibold'}>
+                        {lang === 'ar' ? 'عدد المعلق' : 'Held Orders'}
+                      </div>
+                      <div className={`text-lg font-extrabold tabular-nums mt-1 ${heldCount > 0 ? 'text-amber-950' : 'text-[#06283D]'}`}>
+                        {heldCount}
+                      </div>
+                    </div>
+                    <div className="p-4 rounded-xl bg-[#05384C] text-white border border-[#05384C]">
+                      <div className="text-[#F7D774] font-semibold">
+                        {lang === 'ar' ? 'إجمالي المبيعات' : 'Total Sales'}
+                      </div>
+                      <div className="text-lg font-extrabold text-white tabular-nums mt-1">
+                        {formatMoney(totalSalesEgp, 'EGP', lang)}
                       </div>
                     </div>
                   </div>
-                  <div className="text-xs text-slate-600 font-mono-tabular text-end">
-                    <div>
-                      {previewShift.closedAtIso
-                        ? new Date(previewShift.closedAtIso).toLocaleString()
-                        : new Date().toLocaleString()}
-                    </div>
-                    <div>
-                      {previewShift.totalOrders} {t.ordersCount}
-                    </div>
-                  </div>
-                </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
-                  <div className="p-4 rounded-xl bg-[#F4FAFC] border border-sky-100">
-                    <div className="text-slate-500">{t.openingCash}</div>
-                    <div className="text-base font-bold text-[#06283D] tabular-nums mt-1">
-                      {formatMoney(previewShift.openingCashEgp, 'EGP', lang)}
+                  {/* Secondary Drawer Reconciliation */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                    <div className="p-3.5 rounded-xl bg-[#F4FAFC] border border-sky-100">
+                      <div className="text-slate-500">{t.openingCash}</div>
+                      <div className="text-sm font-bold text-[#06283D] tabular-nums mt-1">
+                        {formatMoney(previewShift.openingCashEgp, 'EGP', lang)}
+                      </div>
+                    </div>
+                    <div className="p-3.5 rounded-xl bg-[#F4FAFC] border border-sky-100">
+                      <div className="text-slate-500">{t.expectedCash}</div>
+                      <div className="text-sm font-bold text-[#0B4F6C] tabular-nums mt-1">
+                        {formatMoney(previewShift.expectedCashEgp, 'EGP', lang)}
+                      </div>
+                    </div>
+                    <div className="p-3.5 rounded-xl bg-[#F4FAFC] border border-sky-100">
+                      <div className="text-slate-500">{t.closingCash}</div>
+                      <div className="text-sm font-bold text-[#06283D] tabular-nums mt-1">
+                        {formatMoney(previewShift.closingCashEgp, 'EGP', lang)}
+                      </div>
+                    </div>
+                    <div className="p-3.5 rounded-xl bg-[#F4FAFC] border border-sky-100">
+                      <div className="text-slate-500">{t.cashVariance}</div>
+                      <div className="text-sm font-bold text-[#0284C7] tabular-nums mt-1">
+                        {previewShift.varianceEgp > 0 ? '+' : ''}
+                        {formatMoney(previewShift.varianceEgp, 'EGP', lang)}
+                      </div>
                     </div>
                   </div>
-                  <div className="p-4 rounded-xl bg-[#F4FAFC] border border-sky-100">
-                    <div className="text-slate-500">{t.expectedCash}</div>
-                    <div className="text-base font-bold text-[#0B4F6C] tabular-nums mt-1">
-                      {formatMoney(previewShift.expectedCashEgp, 'EGP', lang)}
-                    </div>
-                  </div>
-                  <div className="p-4 rounded-xl bg-[#F4FAFC] border border-sky-100">
-                    <div className="text-slate-500">{t.closingCash}</div>
-                    <div className="text-base font-bold text-[#06283D] tabular-nums mt-1">
-                      {formatMoney(previewShift.closingCashEgp, 'EGP', lang)}
-                    </div>
-                  </div>
-                  <div className="p-4 rounded-xl bg-[#F4FAFC] border border-sky-100">
-                    <div className="text-slate-500">{t.cashVariance}</div>
-                    <div className="text-base font-bold text-[#0284C7] tabular-nums mt-1">
-                      {previewShift.varianceEgp > 0 ? '+' : ''}
-                      {formatMoney(previewShift.varianceEgp, 'EGP', lang)}
-                    </div>
-                  </div>
-                </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                  <div className="rounded-xl border border-sky-100 overflow-hidden">
-                    <div className="px-4 py-2.5 bg-[#F4FAFC] border-b border-sky-100 font-bold text-[#06283D]">
-                      Currency Totals
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                    <div className="rounded-xl border border-sky-100 overflow-hidden">
+                      <div className="px-4 py-2.5 bg-[#F4FAFC] border-b border-sky-100 font-bold text-[#06283D]">
+                        Currency Totals
+                      </div>
+                      <table className="w-full text-start text-xs border-collapse">
+                        <tbody>
+                          {(['EGP', 'EUR', 'USD'] as const).map((c) => (
+                            <tr key={c} className="odd:bg-white even:bg-sky-50/85">
+                              <td className="py-2 px-4 text-slate-600 font-medium">{c}</td>
+                              <td className="py-2 px-4 text-end font-bold tabular-nums text-[#06283D]">
+                                {formatMoney(previewShift.totalsByCurrency?.[c] || 0, c, lang)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
                     </div>
-                    <table className="w-full text-start text-xs border-collapse">
-                      <tbody>
-                        {(['EGP', 'EUR', 'USD'] as const).map((c) => (
-                          <tr key={c} className="odd:bg-white even:bg-sky-50/85">
-                            <td className="py-2 px-4 text-slate-600 font-medium">{c}</td>
-                            <td className="py-2 px-4 text-end font-bold tabular-nums text-[#06283D]">
-                              {formatMoney(previewShift.totalsByCurrency?.[c] || 0, c, lang)}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  <div className="rounded-xl border border-sky-100 overflow-hidden">
-                    <div className="px-4 py-2.5 bg-[#F4FAFC] border-b border-sky-100 font-bold text-[#06283D]">
-                      {t.paymentMethodLabel} (EGP Eq.)
+                    <div className="rounded-xl border border-sky-100 overflow-hidden">
+                      <div className="px-4 py-2.5 bg-[#F4FAFC] border-b border-sky-100 font-bold text-[#06283D]">
+                        {t.paymentMethodLabel} (EGP Eq.)
+                      </div>
+                      <table className="w-full text-start text-xs border-collapse">
+                        <tbody>
+                          {(['cash', 'card', 'xpay', 'apple_pay', 'instapay'] as const).map((pm) => (
+                            <tr key={pm} className="odd:bg-white even:bg-sky-50/85">
+                              <td className="py-2 px-4 text-slate-600 font-medium">{pm.toUpperCase()}</td>
+                              <td className="py-2 px-4 text-end font-bold tabular-nums text-[#0B4F6C]">
+                                {formatMoney(previewShift.totalsByPayment?.[pm] || 0, 'EGP', lang)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
                     </div>
-                    <table className="w-full text-start text-xs border-collapse">
-                      <tbody>
-                        {(['cash', 'XPAY', 'card', 'apple_pay', 'instapay'] as const).map((pm) => (
-                          <tr key={pm} className="odd:bg-white even:bg-sky-50/85">
-                            <td className="py-2 px-4 text-slate-600 font-medium">{pm.toUpperCase()}</td>
-                            <td className="py-2 px-4 text-end font-bold tabular-nums text-[#0B4F6C]">
-                              {formatMoney(previewShift.totalsByPayment?.[pm] || 0, 'EGP', lang)}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
                   </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
           </div>
         );
       })()}
@@ -9892,11 +10231,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   }
                   className="w-full min-h-[40px] px-3 rounded-xl border border-sky-200"
                 >
-                  <option value="XPAY">XPay (Online)</option>
-                  <option value="cash">Cash</option>
                   <option value="card">Card</option>
                   <option value="apple_pay">Apple Pay</option>
                   <option value="instapay">InstaPay</option>
+                  <option value="cash">Cash</option>
                 </select>
               </div>
               <div>
@@ -9912,7 +10250,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   className="w-full min-h-[40px] px-3 rounded-xl border border-sky-200"
                 >
                   <option value="paid">Paid</option>
-                  <option value="PENDING_VERIFICATION">Awaiting XPay Payment</option>
                   <option value="pending_cash">Pending Cash</option>
                   <option value="pending_gateway">Pending Visa / Gateway</option>
                   <option value="refunded">Refunded</option>

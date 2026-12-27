@@ -83,6 +83,7 @@ import {
   db,
   handleFirestoreError,
   OperationType,
+  reconnectFirestoreNetwork,
   signInWithGoogleCredential,
   signInWithGoogleGsiDirect,
   signInWithGoogleSafe,
@@ -151,10 +152,13 @@ const ThermalReceiptModal = React.lazy(() =>
 );
 import {
   getNotificationPermissionState,
+  installAutoAudioUnlock,
   playOrderAlertChime,
+  playUrgentUnconfirmedOrderAlert,
   requestBackgroundNotificationPermission,
   setActiveOrderAlertTone,
   showBackgroundNotification,
+  unlockOrderAudioContext,
 } from './utils/audioAndAlerts';
 import { getItemName } from './components/LocalizedHelper';
 import { getItemPriceInCurrency } from './utils/currency';
@@ -246,7 +250,8 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
   const isAdminApp = mode === 'admin';
   const params = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '');
   const isApkAuthBridge = params.get('apkAuth') === '1';
-  const initialTable = params.get('room') || params.get('table') || '';
+  const urlRoomParam = (params.get('room') || params.get('table') || '').trim();
+  const initialTable = urlRoomParam || safeGetStorage('celiano_last_room') || '';
   const initialTrackId = params.get('track') || safeGetStorage('bluewave_last_order_id');
   const [isNativeApp] = useState<boolean>(() => isCapacitorNative());
   const [bridgeDeepLink, setBridgeDeepLink] = useState<string | null>(null);
@@ -279,7 +284,19 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
       ? 'tracker'
       : 'menu';
   const [route, setRoute] = useState<AppRoute>(initialRoute);
-  const [tableNumber, setTableNumber] = useState<string>(initialTable);
+  const [tableNumber, setTableNumberState] = useState<string>(() => {
+    if (urlRoomParam) {
+      safeSetStorage('celiano_last_room', urlRoomParam);
+    }
+    return initialTable;
+  });
+  const setTableNumber = (next: string) => {
+    setTableNumberState(next);
+    const trimmed = next.trim();
+    if (trimmed) {
+      safeSetStorage('celiano_last_room', trimmed);
+    }
+  };
 
   const initialSnapshotRef = useRef(loadOfflineSnapshot());
   const isBrowserOnline = useOnlineStatus();
@@ -770,23 +787,23 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
         const legacyNames = new Set([
           '',
           'BlueWave Café',
-          'CELIANO · COFFEE & DRINKS',
-          'CELIANO COFFEE & DRINKS',
-          'Celiano · Coffee & Drinks',
+          'FRESHLY · PREMIER BEVERIDGE CO.',
+          'FRESHLY PREMIER BEVERIDGE CO.',
+          'Freshly Premier Beveridge Co',
         ]);
         const legacyFooters = new Set([
           '',
-          'CELIANO · COFFEE & DRINKS — Good Drinks... Good Mood',
-          'Celiano · Coffee & Drinks — Good Drinks... Good Mood',
+          'FRESHLY · PREMIER BEVERIDGE CO. — Good Drinks... Good Mood',
+          'Freshly Premier Beveridge Co — Good Drinks... Good Mood',
         ]);
         setSettings((prev) => ({
           ...prev,
           ...raw,
           cafeName: legacyNames.has((raw.cafeName || '').trim())
-            ? 'Celiano · Coffee & Drinks'
+            ? 'FRESHLY · Premier Beveridge Co'
             : raw.cafeName,
           receiptFooter: legacyFooters.has((raw.receiptFooter || '').trim())
-            ? 'Celiano · Coffee & Drinks — Good Drinks... Good Mood'
+            ? 'FRESHLY · Premier Beveridge Co — Good Drinks... Good Mood'
             : raw.receiptFooter,
           promoAdAudioDataUrl:
             remotePromoAudioRef.current !== null
@@ -1109,7 +1126,7 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
                   ? (o.createdAt as { toMillis: () => number }).toMillis()
                   : Date.parse(String(o.createdAt || ''));
               if (Number.isFinite(createdMs)) {
-                console.info('[Celiano Sync] Cashier received order', o.orderNumber, 'latency:', `${Math.max(0, receivedAtMs - createdMs)}ms`);
+                console.info('[FRESHLY Sync] Cashier received order', o.orderNumber, 'latency:', `${Math.max(0, receivedAtMs - createdMs)}ms`);
               }
               if (o.status === 'pending') {
                 freshIds.push(o.id);
@@ -1153,13 +1170,15 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
     );
 
     const handleOnlineReconnect = () => {
-      console.info('[Celiano Sync] Network reconnected — resyncing recent orders');
-      getDocsFromServer(query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(100)))
-        .then((snap) => {
-          const list = snap.docs.map((d) => ({ ...(d.data() as CafeOrder), id: d.id }));
-          setOrders(list);
-        })
-        .catch(() => {});
+      console.info('[FRESHLY Sync] Network reconnected — resyncing recent orders');
+      void reconnectFirestoreNetwork().then(() =>
+        getDocsFromServer(query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(100)))
+          .then((snap) => {
+            const list = snap.docs.map((d) => ({ ...(d.data() as CafeOrder), id: d.id }));
+            setOrders(list);
+          })
+          .catch(() => {})
+      );
     };
     window.addEventListener('online', handleOnlineReconnect);
 
@@ -2067,15 +2086,15 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
     let paymentStatus: PaymentStatus =
       payload.paymentMethod === 'cash'
         ? 'pending_cash'
-        : payload.paymentMethod === 'XPAY'
-        ? 'PENDING_VERIFICATION'
+        : payload.paymentMethod === 'xpay'
+        ? 'pending_verification'
         : payload.paymentMethod === 'card'
         ? 'pending_gateway'
         : 'paid';
     let paymentRef =
       payload.paymentMethod === 'cash'
         ? 'CASH-ROOM'
-        : payload.paymentMethod === 'XPAY'
+        : payload.paymentMethod === 'xpay'
         ? `XPAY-PENDING-${Math.floor(100000 + Math.random() * 900000)}`
         : payload.paymentMethod === 'card'
         ? `VISA-NFC-PENDING-${Math.floor(100000 + Math.random() * 900000)}`
@@ -2101,7 +2120,9 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
 
     const combinedNotes = (
       (payload.promoCode ? `[${payload.promoCode}] ` : '') +
-      (payload.paymentMethod === 'card'
+      (payload.paymentMethod === 'xpay'
+        ? '[XPay Online] '
+        : payload.paymentMethod === 'card'
         ? payload.visaSubMode === 'online_gateway'
           ? '[Visa Online Gateway] '
           : '[Visa NFC at Table] '
@@ -2161,7 +2182,7 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
     } else {
       try {
         await withNetworkTimeout(setDoc(doc(db, 'orders', orderId), firestorePayload), 8000);
-        console.info('[Celiano Sync] Order write ack', orderNumber, 'elapsed:', `${Date.now() - submitStartMs}ms`);
+        console.info('[FRESHLY Sync] Order write ack', orderNumber, 'elapsed:', `${Date.now() - submitStartMs}ms`);
         if (activeLanBase && networkMode !== 'cloud') {
           lanPromise.then((ok) => {
             if (ok && activeLanBase) {
@@ -2847,8 +2868,8 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
     const serviceAmount = Number(((subtotal * settings.serviceFeePercent) / 100).toFixed(2));
     const totalAmount = Number((subtotal + taxAmount + serviceAmount).toFixed(2));
     const paymentStatus: PaymentStatus = isHold
-      ? payload.paymentMethod === 'XPAY'
-        ? 'PENDING_VERIFICATION'
+      ? payload.paymentMethod === 'xpay'
+        ? 'pending_verification'
         : payload.paymentMethod === 'card'
         ? 'pending_gateway'
         : 'pending_cash'
@@ -3909,7 +3930,7 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
       messageAr: (deal.messageAr || deal.titleAr || 'عرض خاص').slice(0, 240),
       messageEn: (deal.messageEn || deal.titleEn || 'Special Deal').slice(0, 240),
       discountPercent: Math.min(90, Math.max(1, Number(deal.discountPercent) || 10)),
-      promoCode: (deal.promoCode || 'Celiano').slice(0, 24),
+      promoCode: (deal.promoCode || 'FRESHLY').slice(0, 24),
       active: Boolean(deal.active),
       ...(deal.validDate ? { validDate: deal.validDate.slice(0, 30) } : {}),
     };
@@ -4211,7 +4232,7 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
               messageAr: (d.messageAr || d.titleAr || 'عرض خاص').slice(0, 240),
               messageEn: (d.messageEn || d.titleEn || 'Special Deal').slice(0, 240),
               discountPercent: Math.min(90, Math.max(1, Number(d.discountPercent) || 10)),
-              promoCode: (d.promoCode || 'Celiano').slice(0, 24),
+              promoCode: (d.promoCode || 'FRESHLY').slice(0, 24),
               active: Boolean(d.active),
               ...(d.validDate ? { validDate: d.validDate.slice(0, 30) } : {}),
               createdAt: serverTimestamp(),
@@ -4512,7 +4533,7 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
       totalOrders: 0,
       totalConvertedEgp: 0,
       totalsByCurrency: { EGP: 0, EUR: 0, USD: 0 },
-      totalsByPayment: { XPAY: 0, card: 0, apple_pay: 0, instapay: 0, cash: 0 },
+      totalsByPayment: { card: 0, apple_pay: 0, instapay: 0, xpay: 0, cash: 0 },
       notes: (notes || '').slice(0, 300),
       status: 'open' as const,
       closedAtIso: '',
@@ -5078,20 +5099,102 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
     }
   }, [isNativeApp, settings.orderAlertTone, settings.orderAlertToneDataUrl]);
 
+  // Automatically arm Web Audio + resume after unlock or network reconnect
+  useEffect(() => {
+    installAutoAudioUnlock();
+    if (settings.soundAlertsEnabled) {
+      unlockOrderAudioContext(true).catch(() => {});
+    }
+  }, [settings.soundAlertsEnabled]);
+
+  // Two-tier unconfirmed order reminder: escalate sound if any order stays 'pending' > 5 minutes
+  const lastEscalationByOrderRef = useRef<Record<string, number>>({});
+  useEffect(() => {
+    if (!isStaff || !settings.soundAlertsEnabled) return undefined;
+    const FIVE_MIN_MS = 5 * 60 * 1000;
+    const REPEAT_COOLDOWN_MS = 2 * 60 * 1000;
+    const checkOverdue = () => {
+      const nowMs = Date.now();
+      const overdue = orders.filter((o) => {
+        if (o.status !== 'pending') return false;
+        const createdMs =
+          typeof o.createdAt === 'object' && o.createdAt && 'toMillis' in (o.createdAt as { toMillis?: () => number })
+            ? (o.createdAt as { toMillis: () => number }).toMillis()
+            : typeof o.createdAt === 'string'
+              ? Date.parse(o.createdAt)
+              : NaN;
+        if (!Number.isFinite(createdMs)) return false;
+        return nowMs - createdMs >= FIVE_MIN_MS;
+      });
+      if (overdue.length === 0) return;
+      const shouldRing = overdue.some((o) => {
+        const last = lastEscalationByOrderRef.current[o.id] || 0;
+        return nowMs - last >= REPEAT_COOLDOWN_MS;
+      });
+      if (!shouldRing) return;
+      overdue.forEach((o) => {
+        lastEscalationByOrderRef.current[o.id] = nowMs;
+      });
+      playUrgentUnconfirmedOrderAlert();
+      const first = overdue[0];
+      showBackgroundNotification(
+        lang === 'ar'
+          ? `تنبيه عاجل: ${overdue.length} طلب غير مؤكد (+5 دقائق)`
+          : `Urgent: ${overdue.length} unconfirmed order(s) (+5 min)`,
+        lang === 'ar'
+          ? `طلب #${first.orderNumber} (${t.roomLabel} ${first.tableNumber}) بانتظار التأكيد`
+          : `Order #${first.orderNumber} (${t.roomLabel} ${first.tableNumber}) awaits confirmation`,
+        `overdue-${first.id}`,
+        import.meta.env.BASE_URL || '/',
+        'urgent_alarm'
+      );
+      showToast(
+        lang === 'ar'
+          ? `طلب #${first.orderNumber} متأخر لأكثر من 5 دقائق بدون تأكيد!`
+          : `Order #${first.orderNumber} unconfirmed for 5+ min!`
+      );
+    };
+    const timer = window.setInterval(checkOverdue, 30000);
+    checkOverdue();
+    return () => window.clearInterval(timer);
+  }, [isStaff, settings.soundAlertsEnabled, orders, lang, t.roomLabel]);
+
   useEffect(() => {
     if (!isNativeApp) return undefined;
     const hasPendingCustomerOrder =
       Boolean(activeOrderId) &&
       activeOrder?.status !== 'served' &&
       activeOrder?.status !== 'cancelled';
-    const shouldRunMonitor = alertsEnabled && (isStaff || hasPendingCustomerOrder);
-    if (shouldRunMonitor) {
-      startNativeBackgroundMonitor(lang).catch(() => {});
-    } else {
-      stopNativeBackgroundMonitor().catch(() => {});
-    }
-    return undefined;
-  }, [isNativeApp, alertsEnabled, isStaff, activeOrderId, activeOrder?.status, lang]);
+    const shouldRunMonitor = (alertsEnabled || settings.soundAlertsEnabled) && (isStaff || hasPendingCustomerOrder);
+    const syncMonitor = () => {
+      if (shouldRunMonitor) {
+        startNativeBackgroundMonitor(lang).catch(() => {});
+      } else {
+        stopNativeBackgroundMonitor().catch(() => {});
+      }
+    };
+    syncMonitor();
+    const handleResume = () => {
+      if (document.visibilityState === 'visible') {
+        syncMonitor();
+        if (settings.soundAlertsEnabled) {
+          unlockOrderAudioContext(true).catch(() => {});
+        }
+      }
+    };
+    const handleOnline = () => {
+      syncMonitor();
+      if (settings.soundAlertsEnabled) {
+        unlockOrderAudioContext(true).catch(() => {});
+      }
+    };
+    document.addEventListener('visibilitychange', handleResume);
+    window.addEventListener('online', handleOnline);
+    return () => {
+      document.removeEventListener('visibilitychange', handleResume);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [isNativeApp, alertsEnabled, settings.soundAlertsEnabled, isStaff, activeOrderId, activeOrder?.status, lang]);
 
   if (isApkAuthBridge) {
     const startBridgeSignIn = async () => {
@@ -5135,11 +5238,11 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
             <CoastalLogo palette={settings.logoPalette} logoUrl={settings.logoUrl} size={64} />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-[#06283D]">Celiano · Coffee & Drinks</h1>
+            <h1 className="text-xl font-bold text-[#06283D]">FRESHLY · Premier Beveridge Co</h1>
             <p className="mt-1.5 text-sm text-slate-600">
               {lang === 'ar'
                 ? 'تأكيد حساب Google للعودة إلى تطبيق الهاتف بصلاحيات الإدارة الكاملة.'
-                : 'Verify your Google account to return directly to the Celiano Android app.'}
+                : 'Verify your Google account to return directly to the FRESHLY Android app.'}
             </p>
           </div>
           {bridgeErr && (
@@ -5153,7 +5256,7 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
               className="w-full min-h-[48px] px-5 rounded-xl bg-emerald-600 text-white text-sm font-bold flex items-center justify-center gap-2 hover:bg-emerald-700 transition-colors"
             >
               <span>
-                {lang === 'ar' ? 'العودة إلى تطبيق سيليانو الآن' : 'Return to Celiano App Now'}
+                {lang === 'ar' ? 'العودة إلى تطبيق FRESHLY الآن' : 'Return to FRESHLY App Now'}
               </span>
             </a>
           ) : (
@@ -5228,7 +5331,7 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
                       WebkitTextFillColor: 'transparent',
                     }}
                   >
-                    Celiano
+                    FRESHLY
                   </span>
                   <span
                     className="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-wider text-slate-950"
@@ -5308,7 +5411,7 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
           style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
         >
           <div className="max-w-7xl mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
-            {/* Brand Logo Lockup */}
+            {/* Minimal Brand Logo Lockup */}
             <button
               type="button"
               onClick={() => {
@@ -5321,23 +5424,18 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
                 variant="goldCrest"
                 palette={settings.logoPalette}
                 logoUrl={settings.logoUrl}
-                size={32}
+                size={30}
               />
-              <div className="leading-tight">
-                <div
-                  className="font-pacifico text-base sm:text-xl font-normal tracking-wide whitespace-nowrap"
-                  style={{
-                    background: `linear-gradient(180deg, #FFF7D1 0%, ${activeTheme.accentLightHex} 60%, ${activeTheme.accentHex} 100%)`,
-                    WebkitBackgroundClip: 'text',
-                    WebkitTextFillColor: 'transparent',
-                  }}
-                >
-                  Celiano
-                </div>
-                <div className={`text-[8.5px] sm:text-[9.5px] font-bold tracking-[0.08em] ${activeTheme.accentTextClass} opacity-90 uppercase whitespace-nowrap`}>
-                  COFFEE & DRINKS
-                </div>
-              </div>
+              <span
+                className="font-pacifico text-lg sm:text-xl font-normal tracking-wide whitespace-nowrap"
+                style={{
+                  background: `linear-gradient(180deg, #FFF7D1 0%, ${activeTheme.accentLightHex} 60%, ${activeTheme.accentHex} 100%)`,
+                  WebkitBackgroundClip: 'text',
+                  WebkitTextFillColor: 'transparent',
+                }}
+              >
+                Celiano
+              </span>
             </button>
 
             {/* Desktop Clean 4-Item Text Nav */}
@@ -5365,87 +5463,26 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
               ))}
             </nav>
 
-            {/* Compact Right Utility Actions: Mood, Track Order, Search, Cart w/ Badge, Language Toggle */}
-            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-              {menuExperience.moodPicker.enabled && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (route !== 'menu') navigateTo('menu');
-                    setOpenMoodSignal((n) => n + 1);
-                  }}
-                  className="min-h-[38px] px-2.5 rounded-xl bg-[#FCE588] text-[#05384C] text-[11px] font-extrabold inline-flex items-center gap-1 hover:brightness-105 transition-all cursor-pointer shrink-0"
-                >
-                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                  <span className="hidden sm:inline">
-                    {lang === 'ar' ? 'مزاجك؟' : lang === 'fr' ? 'Envie ?' : lang === 'de' ? 'Vibe?' : lang === 'ru' ? 'Вкус?' : 'Mood'}
-                  </span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                aria-label={t.trackOrderTitle}
-                onClick={() => {
-                  if (route === 'support') navigateTo('menu');
-                  setOpenTrackSignal((n) => n + 1);
-                }}
-                className="relative min-h-[38px] px-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+            {/* Minimal Calm Sticky Header Controls: Currency & Language ONLY */}
+            <div className="flex items-center gap-2 shrink-0">
+              <select
+                aria-label="Currency"
+                value={currency}
+                onChange={(e) => setCurrency(e.target.value as Currency)}
+                className="min-h-[36px] px-2.5 rounded-xl border border-white/25 bg-white/10 text-xs font-extrabold text-[#FCE588] focus:outline-none cursor-pointer"
               >
-                <Clock className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden sm:inline">
-                  {lang === 'ar' ? 'تتبع' : lang === 'fr' ? 'Suivi' : lang === 'de' ? 'Status' : lang === 'ru' ? 'Заказ' : 'Track Order'}
-                </span>
-                {activeOrder && activeOrder.status !== 'served' && activeOrder.status !== 'cancelled' && (
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-                )}
-              </button>
+                <option value="EGP" style={{ backgroundColor: activeTheme.primaryHex, color: '#FFFFFF' }}>EGP</option>
+                <option value="USD" style={{ backgroundColor: activeTheme.primaryHex, color: '#FFFFFF' }}>USD</option>
+                <option value="EUR" style={{ backgroundColor: activeTheme.primaryHex, color: '#FFFFFF' }}>EUR</option>
+              </select>
 
-              <button
-                type="button"
-                aria-label={t.searchPlaceholder}
-                onClick={() => {
-                  if (route !== 'menu') {
-                    navigateTo('menu');
-                    setCustomerSearchOpen(true);
-                  } else {
-                    setCustomerSearchOpen((prev) => !prev);
-                  }
-                }}
-                className={`min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
-                  customerSearchOpen && route === 'menu'
-                    ? `${activeTheme.pillActiveGradientClass} ${activeTheme.pillActiveTextClass}`
-                    : 'bg-white/10 hover:bg-white/20 text-white'
-                }`}
-              >
-                <Search className="w-4 h-4" />
-              </button>
-
-              <button
-                type="button"
-                aria-label={t.cartTitle}
-                onClick={() => {
-                  if (route === 'support') navigateTo('menu');
-                  setOpenCartSignal((n) => n + 1);
-                }}
-                className="relative min-h-[38px] min-w-[38px] rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors cursor-pointer"
-              >
-                <ShoppingCart className="w-4 h-4" />
-                {cartCount > 0 && (
-                  <span className="absolute -top-1 -end-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#D91B23] text-white text-[10px] font-extrabold tabular-nums flex items-center justify-center shadow">
-                    {cartCount}
-                  </span>
-                )}
-              </button>
-
-              {/* Compact Language Toggle */}
-              <div className="flex items-center gap-1 rounded-xl border border-white/20 bg-white/10 px-2 min-h-[38px]">
+              <div className="flex items-center gap-1 rounded-xl border border-white/25 bg-white/10 px-2 min-h-[36px]">
                 <Globe className={`w-3.5 h-3.5 ${activeTheme.accentTextClass} shrink-0`} />
                 <select
                   aria-label="Language"
                   value={lang}
                   onChange={(e) => setLang(e.target.value as Language)}
-                  className="bg-transparent text-[11px] sm:text-xs font-bold text-white focus:outline-none cursor-pointer max-w-[56px]"
+                  className="bg-transparent text-xs font-bold text-white focus:outline-none cursor-pointer max-w-[54px]"
                 >
                   {headerLanguages.map((item) => (
                     <option key={item.code} value={item.code} style={{ backgroundColor: activeTheme.primaryHex, color: '#FFFFFF' }}>
