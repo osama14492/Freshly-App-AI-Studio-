@@ -105,7 +105,7 @@ export const CoastalLogo: React.FC<CoastalLogoProps> = ({
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
         className={className}
-        aria-label="Freshly Gold Crest"
+        aria-label="Celiano"
       >
         <defs>
           <linearGradient id={gradId} x1="10" y1="6" x2="54" y2="58" gradientUnits="userSpaceOnUse">

@@ -1,8 +1,8 @@
 {
   "id": "/admin-app",
-  "name": "FRESHLY Admin",
-  "short_name": "FRESHLY Admin",
-  "description": "FRESHLY Operations & Management Console — Live orders, POS, menu management, inventory, custody, and reports.",
+  "name": "Celiano Admin",
+  "short_name": "Celiano Admin",
+  "description": "Celiano Operations & Management Console — Live orders, POS, menu management, inventory, custody, and reports.",
   "theme_color": "#042433",
   "background_color": "#042433",
   "display": "standalone",

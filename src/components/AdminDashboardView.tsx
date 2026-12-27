@@ -171,7 +171,7 @@ import {
   GatewayRuntimeStatus,
 } from '../utils/paymentGateway';
 
-const GITHUB_APK_WORKFLOW_YAML = `name: Build Updatable Android APK (FRESHLY)
+const GITHUB_APK_WORKFLOW_YAML = `name: Build Updatable Android APK (Celiano)
 
 on:
   workflow_dispatch:
@@ -295,7 +295,7 @@ jobs:
               "                        public void onPageFinished(WebView view, String url) {",
               "                            PrintManager printManager = (PrintManager) getSystemService(Context.PRINT_SERVICE);",
               "                            if (printManager != null) {",
-              "                                String safeJob = (jobName != null && !jobName.trim().isEmpty()) ? jobName : \\"FRESHLY_Report\\";",
+              "                                String safeJob = (jobName != null && !jobName.trim().isEmpty()) ? jobName : \\"Celiano_Report\\";",
               "                                PrintDocumentAdapter adapter = view.createPrintDocumentAdapter(safeJob);",
               "                                PrintAttributes.Builder attrBuilder = new PrintAttributes.Builder();",
               "                                if (htmlContent != null && htmlContent.contains(\\"A4 landscape\\")) {",
@@ -503,11 +503,11 @@ jobs:
           chmod +x gradlew
           if [ "\$USE_RELEASE_SIGNING" = "true" ]; then
             ./gradlew assembleRelease --no-daemon
-            APK_OUT="../FRESHLY-v\${RUN_NUM}-release-universal.apk"
+            APK_OUT="../Celiano-v\${RUN_NUM}-release-universal.apk"
             cp app/build/outputs/apk/release/app-release.apk "\$APK_OUT"
           else
             ./gradlew assembleDebug --no-daemon
-            APK_OUT="../FRESHLY-v\${RUN_NUM}-debug-universal.apk"
+            APK_OUT="../Celiano-v\${RUN_NUM}-debug-universal.apk"
             cp app/build/outputs/apk/debug/app-debug.apk "\$APK_OUT"
           fi
           unzip -t "\$APK_OUT" > /dev/null
@@ -525,7 +525,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: FRESHLY-Android-APK-v\${{ github.run_number }}
-          path: FRESHLY-v*-universal.apk
+          path: Celiano-v*-universal.apk
           retention-days: 90
 
       - name: Publish Direct Download APK to GitHub Releases
@@ -534,10 +534,10 @@ jobs:
           RUN_NUM: \${{ github.run_number }}
         run: |
           VERSION_CODE=\$((RUN_NUM + 1000000))
-          APK_FILE=\$(ls FRESHLY-v*-universal.apk | head -n 1)
+          APK_FILE=\$(ls Celiano-v*-universal.apk | head -n 1)
           if ! gh release create "v1.0.\${RUN_NUM}" "\$APK_FILE" \\
             --target "\${{ github.sha }}" \\
-            --title "FRESHLY v1.0.\${RUN_NUM}" \\
+            --title "Celiano v1.0.\${RUN_NUM}" \\
             --notes "Direct APK download (no ZIP needed). versionCode=\${VERSION_CODE}, release_signed=\${USE_RELEASE_SIGNING}." \\
             --latest; then
             echo "⚠️ Release creation skipped (check Repo Settings -> Actions -> Workflow permissions -> Read and write)." >> "\$GITHUB_STEP_SUMMARY"
@@ -1104,7 +1104,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const handleDownloadApkBundle = () => {
     const apkConfig = {
       packageId: 'com.freshly.beveridge',
-      appName: 'FRESHLY',
+      appName: 'Celiano',
       fullBrandName: 'Celiano · Coffee & Drinks',
       webDir: 'dist',
       bundledAllInOne: true,
@@ -1525,7 +1525,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               <div className="mt-3 p-3 rounded-xl bg-sky-50 border border-sky-200 text-xs text-[#0B4F6C] leading-relaxed">
                 {lang === 'ar'
                   ? 'سيتم فتح متصفح Chrome لحظة لتأكيد حسابك في Google ثم إعادتك تلقائياً إلى تطبيق سيليانو.'
-                  : 'Chrome will open briefly to verify your Google account and return you automatically to FRESHLY.'}
+                  : 'Chrome will open briefly to verify your Google account and return you automatically to Celiano.'}
               </div>
             )}
             {authError && (
@@ -1765,14 +1765,14 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     const link = document.createElement('a');
     link.download =
       qrNetworkTarget === 'lan'
-        ? 'Freshly_LAN_WiFi_Menu_QR.png'
-        : 'Freshly_Premier_Beveridge_Co_Unified_QR.png';
+        ? 'Celiano_LAN_WiFi_Menu_QR.png'
+        : 'Celiano_Unified_QR.png';
     link.href = exportCanvas.toDataURL('image/png');
     link.click();
   };
 
   const buildCurrentReportArtifacts = (now: Date = new Date()) => {
-    const baseName = buildReportTimestampedName(`FRESHLY_Report_${reportPeriod}`, now);
+    const baseName = buildReportTimestampedName(`Celiano_Report_${reportPeriod}`, now);
     const htmlBuild = buildAnalyticsReportHtml({
       settings,
       lang,
@@ -1897,7 +1897,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       const now = new Date();
       const jobName = existingEntry?.filename
         ? existingEntry.filename.replace(/\.html$/i, '')
-        : buildReportTimestampedName(`FRESHLY_Report_${reportPeriod}`, now);
+        : buildReportTimestampedName(`Celiano_Report_${reportPeriod}`, now);
       const htmlToPrint = existingEntry
         ? existingEntry.htmlContent
         : buildCurrentReportArtifacts(now).html;
@@ -1925,7 +1925,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
   const handlePrintShiftZReport = async (shift: ShiftReport) => {
     const now = new Date();
-    const jobName = buildReportTimestampedName(`FRESHLY_ZReport_${shift.shiftNumber}`, now);
+    const jobName = buildReportTimestampedName(`Celiano_ZReport_${shift.shiftNumber}`, now);
     const html = buildShiftZReportHtml({
       shift,
       settings,
@@ -4542,8 +4542,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 </h4>
                 <p className="text-[11px] text-slate-500 mt-1">
                   {lang === 'ar'
-                    ? 'يحفظ التطبيق التقارير في الأرشيف المحلي هنا + يصدرها بملف يحمل تاريخ ووقت الحفظ إلى مجلد التنزيلات (Downloads) أو Documents/FRESHLY-Reports على الهاتف.'
-                    : 'Reports are stored in this local app archive AND exported with a timestamped filename to Downloads or Documents/FRESHLY-Reports.'}
+                    ? 'يحفظ التطبيق التقارير في الأرشيف المحلي هنا + يصدرها بملف يحمل تاريخ ووقت الحفظ إلى مجلد التنزيلات (Downloads) أو Documents/Celiano-Reports على الهاتف.'
+                    : 'Reports are stored in this local app archive AND exported with a timestamped filename to Downloads or Documents/Celiano-Reports.'}
                 </p>
               </div>
             </div>
@@ -4581,7 +4581,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       >
                         <td className="py-2.5 px-3">
                           <div className="font-mono-tabular font-bold text-[#06283D] text-[11px]">
-                            {entry.filename || `${buildReportTimestampedName(`FRESHLY_Report_${entry.period}`, new Date(entry.savedAtIso))}.html`}
+                            {entry.filename || `${buildReportTimestampedName(`Celiano_Report_${entry.period}`, new Date(entry.savedAtIso))}.html`}
                           </div>
                           <div className="text-[10px] text-slate-500">
                             {new Date(entry.savedAtIso).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-US')}
@@ -4621,7 +4621,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                               onClick={async () => {
                                 const fn =
                                   entry.filename ||
-                                  `${buildReportTimestampedName(`FRESHLY_Report_${entry.period}`, new Date(entry.savedAtIso))}.html`;
+                                  `${buildReportTimestampedName(`Celiano_Report_${entry.period}`, new Date(entry.savedAtIso))}.html`;
                                 const res = await exportTextFile(
                                   fn,
                                   entry.htmlContent,

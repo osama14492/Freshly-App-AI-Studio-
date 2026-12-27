@@ -85,7 +85,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                   {isIOS
                     ? isAr
                       ? 'تثبيت تطبيق سيليانو على iPhone / iPad'
-                      : 'Install FRESHLY on iPhone / iPad'
+                      : 'Install Celiano on iPhone / iPad'
                     : isAr
                       ? 'تحميل وتثبيت تطبيق سيليانو على الهاتف'
                       : 'Install or Download Celiano App'}

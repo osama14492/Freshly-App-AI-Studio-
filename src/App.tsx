@@ -1109,7 +1109,7 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
                   ? (o.createdAt as { toMillis: () => number }).toMillis()
                   : Date.parse(String(o.createdAt || ''));
               if (Number.isFinite(createdMs)) {
-                console.info('[FRESHLY Sync] Cashier received order', o.orderNumber, 'latency:', `${Math.max(0, receivedAtMs - createdMs)}ms`);
+                console.info('[Celiano Sync] Cashier received order', o.orderNumber, 'latency:', `${Math.max(0, receivedAtMs - createdMs)}ms`);
               }
               if (o.status === 'pending') {
                 freshIds.push(o.id);
@@ -1153,7 +1153,7 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
     );
 
     const handleOnlineReconnect = () => {
-      console.info('[FRESHLY Sync] Network reconnected — resyncing recent orders');
+      console.info('[Celiano Sync] Network reconnected — resyncing recent orders');
       getDocsFromServer(query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(100)))
         .then((snap) => {
           const list = snap.docs.map((d) => ({ ...(d.data() as CafeOrder), id: d.id }));
@@ -2161,7 +2161,7 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
     } else {
       try {
         await withNetworkTimeout(setDoc(doc(db, 'orders', orderId), firestorePayload), 8000);
-        console.info('[FRESHLY Sync] Order write ack', orderNumber, 'elapsed:', `${Date.now() - submitStartMs}ms`);
+        console.info('[Celiano Sync] Order write ack', orderNumber, 'elapsed:', `${Date.now() - submitStartMs}ms`);
         if (activeLanBase && networkMode !== 'cloud') {
           lanPromise.then((ok) => {
             if (ok && activeLanBase) {
