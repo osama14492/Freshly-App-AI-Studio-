@@ -41,6 +41,16 @@ jobs:
           restore-keys: |
             freshly-debug-keystore-
 
+      - name: Cache Gradle Wrapper and Dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('package.json', 'package-lock.json', '.github/workflows/build-android-apk.yml') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
       - name: Install dependencies and build web bundle
         run: |
           npm install --legacy-peer-deps
@@ -333,17 +343,77 @@ jobs:
         env:
           RUN_NUM: ${{ github.run_number }}
         run: |
+          # Avoid Maven Central HTTP 429 rate-limiting on shared GitHub Actions runners
+          # by rewriting Maven Central repositories to Google's official Maven Central mirror.
+          mkdir -p "$HOME/.gradle/init.d"
+          cat <<'EOF' > "$HOME/.gradle/init.d/01-maven-mirror.gradle"
+          import org.gradle.api.artifacts.repositories.MavenArtifactRepository
+
+          def mirrorUri = new URI('https://maven-central.storage-download.googleapis.com/maven2/')
+          def rewriteRepos = { repos ->
+              if (repos == null) return
+              repos.withType(MavenArtifactRepository).all { repo ->
+                  def urlStr = repo.url?.toString() ?: ''
+                  if (urlStr.startsWith('https://repo.maven.apache.org/maven2') ||
+                      urlStr.startsWith('https://repo1.maven.org/maven2')) {
+                      repo.url = mirrorUri
+                  }
+              }
+          }
+
+          gradle.beforeSettings { settings ->
+              rewriteRepos(settings.pluginManagement.repositories)
+              if (settings.metaClass.respondsTo(settings, 'getDependencyResolutionManagement')) {
+                  rewriteRepos(settings.dependencyResolutionManagement.repositories)
+              }
+          }
+
+          gradle.settingsEvaluated { settings ->
+              rewriteRepos(settings.pluginManagement.repositories)
+              if (settings.metaClass.respondsTo(settings, 'getDependencyResolutionManagement')) {
+                  rewriteRepos(settings.dependencyResolutionManagement.repositories)
+              }
+          }
+
+          gradle.allprojects { proj ->
+              rewriteRepos(proj.buildscript.repositories)
+              rewriteRepos(proj.repositories)
+          }
+          EOF
+
+          export GRADLE_OPTS="${GRADLE_OPTS:-} -Dorg.gradle.internal.http.connectionTimeout=120000 -Dorg.gradle.internal.http.socketTimeout=120000 -Dorg.gradle.internal.repository.max.retries=5 -Dorg.gradle.internal.repository.initial.backoff=2000"
+
           cd android
           chmod +x gradlew
           if [ "$USE_RELEASE_SIGNING" = "true" ]; then
-            ./gradlew assembleRelease --no-daemon
+            GRADLE_TASK="assembleRelease"
+            APK_SRC="app/build/outputs/apk/release/app-release.apk"
             APK_OUT="../FRESHLY-v${RUN_NUM}-release-universal.apk"
-            cp app/build/outputs/apk/release/app-release.apk "$APK_OUT"
           else
-            ./gradlew assembleDebug --no-daemon
+            GRADLE_TASK="assembleDebug"
+            APK_SRC="app/build/outputs/apk/debug/app-debug.apk"
             APK_OUT="../FRESHLY-v${RUN_NUM}-debug-universal.apk"
-            cp app/build/outputs/apk/debug/app-debug.apk "$APK_OUT"
           fi
+
+          BUILD_OK=0
+          for ATTEMPT in 1 2 3; do
+            echo "Running ./gradlew ${GRADLE_TASK} (attempt ${ATTEMPT}/3)..."
+            if ./gradlew "$GRADLE_TASK" --no-daemon --max-workers=2; then
+              BUILD_OK=1
+              break
+            fi
+            if [ "$ATTEMPT" -lt 3 ]; then
+              SLEEP_SEC=$((ATTEMPT * 15))
+              echo "Gradle attempt ${ATTEMPT} failed; retrying in ${SLEEP_SEC}s..."
+              sleep "$SLEEP_SEC"
+            fi
+          done
+          if [ "$BUILD_OK" -ne 1 ]; then
+            echo "Gradle build failed after 3 attempts."
+            exit 1
+          fi
+
+          cp "$APK_SRC" "$APK_OUT"
           unzip -t "$APK_OUT" > /dev/null
           ls -lh "$APK_OUT"
           CERT_INFO=$(keytool -printcert -jarfile "$APK_OUT" | grep -E "Owner:|SHA256:" || true)
