@@ -7,3 +7,7 @@ coverage/
 .env*
 !.env.example
 .local-lan-db.json*
+public/assets/aistudio/Screen_Recording_*
+public/assets/aistudio/Screenshot_*
+public/assets/aistudio/2026*
+public/assets/aistudio/*.mp4

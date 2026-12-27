@@ -913,6 +913,13 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [settlingRoomKey, setSettlingRoomKey] = useState<string | null>(null);
   const [togglingStockId, setTogglingStockId] = useState<string | null>(null);
   const [showExtraOrderFilters, setShowExtraOrderFilters] = useState(false);
+  const [showOrderTools, setShowOrderTools] = useState(false);
+  const [showQrCustomize, setShowQrCustomize] = useState(false);
+  const [showQrBridge, setShowQrBridge] = useState(false);
+  const [showQrMenuPrices, setShowQrMenuPrices] = useState(false);
+  const [showAddInventoryForm, setShowAddInventoryForm] = useState(false);
+  const [showReportOptions, setShowReportOptions] = useState(false);
+  const [showStaffForm, setShowStaffForm] = useState(false);
   const [seeding, setSeeding] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [refreshingOrders, setRefreshingOrders] = useState(false);
@@ -932,7 +939,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [editingItem, setEditingItem] = useState<MenuItem | null>(null);
   const [editingCategory, setEditingCategory] = useState<MenuCategory | null>(null);
   const [savingCategory, setSavingCategory] = useState(false);
-  const [categoryStudioOpen, setCategoryStudioOpen] = useState(true);
+  const [categoryStudioOpen, setCategoryStudioOpen] = useState(false);
   const [quickPriceItem, setQuickPriceItem] = useState<MenuItem | null>(null);
   const [savingItem, setSavingItem] = useState(false);
   const [menuSearch, setMenuSearch] = useState('');
@@ -2062,74 +2069,104 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 pb-28 space-y-6">
-      {/* Status / Sync Bar */}
-      <div className="bg-white border border-sky-100 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <CoastalLogo palette={settings.logoPalette} logoUrl={settings.logoUrl} size={38} />
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-bold text-[#06283D]">
-                {isAdmin ? userEmail : t.demoModeBanner}
-              </span>
-              <span className="px-2.5 py-0.5 rounded-lg bg-sky-50 border border-sky-200 text-[11px] font-bold text-[#0B4F6C]">
-                {roleLabels[staffRole]}
-              </span>
-              {offlineStaffUnlocked && (
-                <span className="px-2.5 py-0.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] font-bold text-amber-800">
-                  {lang === 'ar' ? 'جلسة محلية محفوظة' : 'Offline Session'}
+    <div className="max-w-7xl mx-auto px-3 sm:px-6 py-3 sm:py-5 pb-28 space-y-3 sm:space-y-4">
+      {/* 1. Primary Admin Navigation Tabs — Immediately Visible at Top */}
+      <nav
+        aria-label={lang === 'ar' ? 'أقسام لوحة التحكم' : 'Admin navigation'}
+        className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
+      >
+        {tabs.map((tb) => {
+          const Icon = tb.icon;
+          const active = activeTab === tb.id;
+          const badgeOrdersCount = Math.max(pendingOrders.length, unreadOrdersCount);
+          const showPendingBadge = tb.id === 'orders' && badgeOrdersCount > 0;
+          const showHeldBadge = tb.id === 'held' && heldOrders.length > 0;
+          const shortLabel =
+            tb.id === 'pos'
+              ? lang === 'ar' ? 'كاشير POS' : 'POS'
+              : tb.id === 'orders'
+                ? lang === 'ar' ? 'الطلبات' : 'Orders'
+                : tb.id === 'held'
+                  ? lang === 'ar' ? 'المعلق' : 'Held'
+                  : tb.id === 'qr'
+                    ? 'QR'
+                    : tb.label;
+          return (
+            <button
+              key={tb.id}
+              type="button"
+              onClick={() => {
+                setActiveTab(tb.id);
+                if (tb.id === 'orders') onClearUnreadOrders?.();
+              }}
+              className={`min-h-[42px] px-3.5 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer border ${
+                active
+                  ? 'bg-[#05384C] text-[#F7D774] border-[#05384C] shadow-xs'
+                  : 'bg-white border-slate-200/90 text-[#05384C] hover:bg-sky-50'
+              }`}
+            >
+              <Icon className="w-4 h-4 shrink-0" />
+              <span>{shortLabel}</span>
+              {showPendingBadge && (
+                <span className={`px-1.5 py-0.5 rounded-full bg-[#D91B23] text-white text-[10px] font-extrabold tabular-nums ${unreadOrdersCount > 0 ? 'animate-pulse' : ''}`}>
+                  {badgeOrdersCount}
                 </span>
               )}
-              <span
-                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg border text-[11px] font-bold ${
-                  lanConnected && networkMode !== 'cloud'
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                    : isBrowserOnline && networkMode !== 'lan'
-                    ? 'bg-sky-50 border-sky-200 text-[#0284C7]'
-                    : 'bg-amber-50 border-amber-200 text-amber-800'
-                }`}
-              >
-                {lanConnected && networkMode !== 'cloud' ? (
-                  <>
-                    <Server className="w-3 h-3" />
-                    <span>
-                      {isBrowserOnline && networkMode === 'hybrid'
-                        ? lang === 'ar'
-                          ? 'إنترنت + شبكة داخلية (LAN)'
-                          : 'Online + LAN Hub'
-                        : t.networkStatusLan}
-                    </span>
-                  </>
-                ) : isBrowserOnline && networkMode !== 'lan' ? (
-                  <>
-                    <Wifi className="w-3 h-3" />
-                    <span>{t.networkStatusOnline}</span>
-                  </>
-                ) : (
-                  <>
-                    <WifiOff className="w-3 h-3" />
-                    <span>{t.networkStatusOffline}</span>
-                  </>
-                )}
+              {showHeldBadge && (
+                <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-extrabold tabular-nums">
+                  {heldOrders.length}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* 2. Sleek Compact Status & Quick Actions Bar */}
+      <div className="bg-white border border-slate-200/90 rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <span
+            className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+              lanConnected && networkMode !== 'cloud'
+                ? 'bg-emerald-500'
+                : isBrowserOnline && networkMode !== 'lan'
+                ? 'bg-[#0284C7]'
+                : 'bg-amber-500'
+            }`}
+            title={
+              lanConnected && networkMode !== 'cloud'
+                ? t.networkStatusLan
+                : isBrowserOnline && networkMode !== 'lan'
+                ? t.networkStatusOnline
+                : t.networkStatusOffline
+            }
+          />
+          <div className="min-w-0 flex items-center gap-1.5 text-xs">
+            <span className="font-bold text-[#05384C] truncate max-w-[140px] sm:max-w-[240px]" dir="ltr">
+              {isAdmin ? userEmail : t.demoModeBanner}
+            </span>
+            <span className="text-slate-300 hidden sm:inline">·</span>
+            <span className="text-[11px] font-semibold text-slate-500 whitespace-nowrap shrink-0">
+              {roleLabels[staffRole]}
+            </span>
+            {offlineStaffUnlocked && (
+              <span className="text-[10px] font-bold text-amber-700 whitespace-nowrap shrink-0">
+                ({lang === 'ar' ? 'محلي' : 'Offline'})
               </span>
-            </div>
-            <div className="text-xs text-slate-500">
-              {settings.cafeName} · {orders.length} {t.ordersCount} · {items.length} Menu Items
-            </div>
+            )}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-1.5 shrink-0">
           {pendingSyncCount > 0 && (
             <button
               type="button"
               onClick={onSyncOfflineQueue}
-              className="min-h-[40px] px-3.5 rounded-xl bg-amber-50 border border-amber-300 text-xs font-bold text-amber-800 flex items-center gap-1.5 hover:bg-amber-100 cursor-pointer"
+              className="min-h-[34px] px-2.5 rounded-lg bg-amber-50 border border-amber-300 text-[11px] font-bold text-amber-900 flex items-center gap-1 hover:bg-amber-100 cursor-pointer whitespace-nowrap"
+              title={t.syncNow}
             >
               <RefreshCw className="w-3.5 h-3.5" />
-              <span>
-                {t.offlineSyncQueue} ({pendingSyncCount}) · {t.syncNow}
-              </span>
+              <span className="tabular-nums">{pendingSyncCount}</span>
             </button>
           )}
           {isDemoMode && !isAdmin && onPreviewRoleChange && (
@@ -2137,7 +2174,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               aria-label="Preview Role"
               value={staffRole}
               onChange={(e) => onPreviewRoleChange(e.target.value as StaffRole)}
-              className="min-h-[40px] px-3 rounded-xl border border-sky-200 bg-[#F4FAFC] text-xs font-semibold text-[#06283D] cursor-pointer"
+              className="min-h-[34px] px-2 rounded-lg border border-sky-200 bg-[#F4FAFC] text-[11px] font-semibold text-[#06283D] cursor-pointer"
             >
               <option value="owner">{t.roleOwner}</option>
               <option value="manager">{t.roleManager}</option>
@@ -2147,6 +2184,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           )}
           {canSeedCloud && (
             <button
+              type="button"
               onClick={async () => {
                 setSeeding(true);
                 try {
@@ -2156,10 +2194,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 }
               }}
               disabled={seeding}
-              className="min-h-[40px] px-3.5 rounded-xl bg-sky-50 border border-sky-200 text-xs font-semibold text-[#0B4F6C] flex items-center gap-1.5 hover:bg-sky-100 cursor-pointer"
+              className="min-h-[34px] min-w-[34px] rounded-lg bg-sky-50 border border-sky-200 text-[#0B4F6C] flex items-center justify-center hover:bg-sky-100 cursor-pointer"
+              title={t.seedCloudBtn}
+              aria-label={t.seedCloudBtn}
             >
               <RefreshCw className={`w-3.5 h-3.5 ${seeding ? 'animate-spin' : ''}`} />
-              <span>{t.seedCloudBtn}</span>
             </button>
           )}
           <button
@@ -2169,37 +2208,29 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               setSoundUnlocked(ok);
               playOrderAlertChime('new_order');
             }}
-            className={`min-h-[40px] px-3.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+            className={`min-h-[34px] px-2.5 rounded-lg border text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
               soundUnlocked
                 ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
                 : 'border-sky-200 bg-sky-50 text-[#05384C] hover:bg-sky-100'
             }`}
-            title={lang === 'ar' ? 'الصوت تلقائي — اضغط لاختبار النغمة' : 'Auto sound armed — tap to test chime'}
+            title={lang === 'ar' ? 'الصوت تلقائي — اضغط للاختبار' : 'Auto sound armed — tap to test'}
+            aria-label={lang === 'ar' ? 'اختبار الصوت' : 'Test sound'}
           >
             <BellRing className={`w-3.5 h-3.5 ${soundUnlocked ? 'text-emerald-600' : 'text-[#05384C]'}`} />
-            <span>
-              {soundUnlocked
-                ? (lang === 'ar' ? 'الصوت تلقائي (مفعّل)' : 'Auto Sound ON')
-                : (lang === 'ar' ? 'الصوت تلقائي · اختبار' : 'Sound Auto · Test')}
+            <span className="hidden sm:inline">
+              {soundUnlocked ? (lang === 'ar' ? 'الصوت مفعّل' : 'Sound ON') : (lang === 'ar' ? 'اختبار الصوت' : 'Test Sound')}
             </span>
           </button>
-          {effectivePerms.menu && (
-            <button
-              type="button"
-              onClick={() => setActiveTab('qr')}
-              className="min-h-[40px] px-3.5 rounded-xl bg-sky-50 border border-sky-200 text-xs font-bold text-[#05384C] flex items-center gap-1.5 hover:bg-sky-100 cursor-pointer"
-            >
-              <QrCode className="w-3.5 h-3.5 text-[#0284C7]" />
-              <span>{lang === 'ar' ? 'باركود المنيو QR' : 'Table QR'}</span>
-            </button>
-          )}
           {isAdmin ? (
             <button
+              type="button"
               onClick={onSignOut}
-              className="min-h-[40px] px-3.5 rounded-xl border border-slate-200 text-xs font-medium text-slate-700 flex items-center gap-1.5 hover:bg-slate-50 cursor-pointer"
+              className="min-h-[34px] min-w-[34px] sm:px-2.5 rounded-lg border border-slate-200 text-[11px] font-semibold text-slate-600 flex items-center justify-center gap-1 hover:bg-slate-50 cursor-pointer"
+              title={t.signOut}
+              aria-label={t.signOut}
             >
               <LogOut className="w-3.5 h-3.5" />
-              <span>{t.signOut}</span>
+              <span className="hidden sm:inline">{t.signOut}</span>
             </button>
           ) : (
             <button
@@ -2214,10 +2245,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   setSigningIn(false);
                 }
               }}
-              className="min-h-[40px] px-3.5 rounded-xl bg-[#0B4F6C] text-white text-xs font-medium flex items-center gap-1.5 hover:bg-[#06283D] disabled:opacity-60 cursor-pointer"
+              className="min-h-[34px] px-2.5 rounded-lg bg-[#05384C] text-[#F7D774] text-[11px] font-bold flex items-center gap-1 hover:brightness-110 disabled:opacity-60 cursor-pointer whitespace-nowrap"
             >
               <LogIn className="w-3.5 h-3.5" />
-              <span>{t.signInGoogle}</span>
+              <span>{lang === 'ar' ? 'دخول' : 'Sign in'}</span>
             </button>
           )}
         </div>
@@ -2225,13 +2256,13 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
       {/* Warning when Cashier is in Local Demo Mode instead of Signed-in Staff */}
       {!isAdmin && isDemoMode && (
-        <div className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-950">
+        <div className="rounded-2xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950">
           <div className="flex items-center gap-2 font-semibold">
             <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
             <span>
               {lang === 'ar'
-                ? 'تنبيه: أنت حالياً في وضع المعاينة المحلي — لاستقبال طلبات العملاء الحقيقية من الهواتف الأخرى، يرجى تسجيل الدخول بحساب الموظف/المالك في Google.'
-                : 'Demo Mode active: real customer orders from other phones only sync after signing in with your Google Staff/Owner account.'}
+                ? 'وضع المعاينة المحلي: سجل الدخول بحساب Google لاستقبال طلبات العملاء.'
+                : 'Demo Mode: sign in with Google to receive live customer orders.'}
             </span>
           </div>
           <button
@@ -2246,7 +2277,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 setSigningIn(false);
               }
             }}
-            className="min-h-[36px] px-3.5 rounded-xl bg-[#0B4F6C] text-white text-xs font-bold flex items-center gap-1.5 hover:bg-[#06283D] cursor-pointer shrink-0"
+            className="min-h-[34px] px-3 rounded-xl bg-[#05384C] text-white text-xs font-bold flex items-center gap-1.5 hover:brightness-110 cursor-pointer shrink-0"
           >
             <LogIn className="w-3.5 h-3.5" />
             <span>{t.signInGoogle}</span>
@@ -2256,13 +2287,13 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
       {/* High-Visibility Live Incoming Customer Orders Alert Banner */}
       {pendingOrders.length > 0 && activeTab !== 'orders' && effectivePerms.orders && (
-        <div className="rounded-2xl border-2 border-[#D91B23] bg-rose-50 px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-sm">
-          <div className="flex items-center gap-2.5 text-xs sm:text-sm font-extrabold text-[#991B1B]">
-            <BellRing className="w-5 h-5 text-[#D91B23] animate-bounce shrink-0" />
+        <div className="rounded-2xl border-2 border-[#D91B23] bg-rose-50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 shadow-xs">
+          <div className="flex items-center gap-2 text-xs sm:text-sm font-extrabold text-[#991B1B]">
+            <BellRing className="w-4 h-4 text-[#D91B23] animate-bounce shrink-0" />
             <span>
               {lang === 'ar'
-                ? `يوجد ${pendingOrders.length} طلب عميل جديد بانتظار التحضير · أحدث طلب #${pendingOrders[0].orderNumber} (${t.roomLabel} ${pendingOrders[0].tableNumber})`
-                : `${pendingOrders.length} new customer order(s) waiting · Latest #${pendingOrders[0].orderNumber} (${t.roomLabel} ${pendingOrders[0].tableNumber})`}
+                ? `${pendingOrders.length} طلب جديد · #${pendingOrders[0].orderNumber} (${t.roomLabel} ${pendingOrders[0].tableNumber})`
+                : `${pendingOrders.length} new order(s) · #${pendingOrders[0].orderNumber} (${t.roomLabel} ${pendingOrders[0].tableNumber})`}
             </span>
           </div>
           <button
@@ -2271,121 +2302,90 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               setOrderFilter('pending');
               setActiveTab('orders');
             }}
-            className="min-h-[38px] px-4 rounded-xl bg-[#D91B23] text-white text-xs font-extrabold hover:brightness-110 cursor-pointer shrink-0 shadow"
+            className="min-h-[34px] px-3.5 rounded-xl bg-[#D91B23] text-white text-xs font-extrabold hover:brightness-110 cursor-pointer shrink-0"
           >
-            {lang === 'ar' ? 'فتح الطلبات الواردة الآن' : 'Open Incoming Orders'}
+            {lang === 'ar' ? 'فتح الطلبات' : 'View Orders'}
           </button>
         </div>
       )}
 
-      {/* Live Admin KPI Summary Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wide truncate">
-              {lang === 'ar' ? 'طلبات اليوم' : "Today's Orders"}
+      {/* 3. Compact KPI Summary Strip (hidden on focused QR screen for cleaner phone view) */}
+      {activeTab !== 'qr' && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+          <div className="bg-white border border-slate-200/90 rounded-2xl p-3 sm:p-4 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-[11px] font-bold text-slate-500 whitespace-nowrap">
+                {lang === 'ar' ? 'طلبات اليوم' : "Today's Orders"}
+              </div>
+              <div className="mt-1 text-xl sm:text-2xl font-extrabold text-[#05384C] tabular-nums leading-none">
+                {kpiSummary.todayCount}
+              </div>
+              <div className="mt-1 text-[10px] font-semibold text-emerald-700 tabular-nums whitespace-nowrap">
+                {lang === 'ar' ? `تم تسليم ${kpiSummary.todayServed}` : `${kpiSummary.todayServed} served`}
+              </div>
             </div>
-            <div className="mt-1.5 text-2xl font-extrabold text-[#05384C] tabular-nums">
-              {kpiSummary.todayCount}
-            </div>
-            <div className="mt-1 text-[11px] font-medium text-emerald-700 tabular-nums">
-              {lang === 'ar' ? `تم تسليم ${kpiSummary.todayServed}` : `${kpiSummary.todayServed} served`}
+            <div className="w-9 h-9 rounded-xl bg-sky-50 border border-sky-100 flex items-center justify-center shrink-0">
+              <ShoppingCart className="w-4 h-4 text-[#0284C7]" />
             </div>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-sky-50 border border-sky-100 flex items-center justify-center shrink-0">
-            <ShoppingCart className="w-5 h-5 text-[#0284C7]" />
+
+          <div className={`bg-white border rounded-2xl p-3 sm:p-4 flex items-center justify-between gap-2 ${kpiSummary.activeQueue > 0 ? 'border-amber-300' : 'border-slate-200/90'}`}>
+            <div className="min-w-0">
+              <div className="text-[11px] font-bold text-slate-500 whitespace-nowrap">
+                {lang === 'ar' ? 'قيد الانتظار' : 'Active Queue'}
+              </div>
+              <div className={`mt-1 text-xl sm:text-2xl font-extrabold tabular-nums leading-none ${kpiSummary.activeQueue > 0 ? 'text-amber-700' : 'text-[#05384C]'}`}>
+                {kpiSummary.activeQueue}
+              </div>
+              <div className="mt-1 text-[10px] font-semibold text-slate-500 tabular-nums whitespace-nowrap">
+                {lang === 'ar' ? `${pendingOrders.length} جديد · ${heldOrders.length} معلق` : `${pendingOrders.length} new · ${heldOrders.length} held`}
+              </div>
+            </div>
+            <div className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${kpiSummary.activeQueue > 0 ? 'bg-amber-50 border-amber-200' : 'bg-slate-50 border-slate-100'}`}>
+              <BellRing className={`w-4 h-4 ${kpiSummary.activeQueue > 0 ? 'text-amber-600' : 'text-slate-400'}`} />
+            </div>
+          </div>
+
+          <div className="bg-white border border-slate-200/90 rounded-2xl p-3 sm:p-4 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-[11px] font-bold text-slate-500 whitespace-nowrap">
+                {lang === 'ar' ? 'مبيعات اليوم' : "Today's Sales"}
+              </div>
+              <div
+                dir="ltr"
+                className="mt-1 text-lg sm:text-2xl font-extrabold text-[#05384C] tabular-nums leading-none truncate"
+              >
+                {currency === 'EGP'
+                  ? `${Math.round(kpiSummary.todayRevenue).toLocaleString('en-US')} EGP`
+                  : formatMoney(kpiSummary.todayRevenue, currency, 'en')}
+              </div>
+              <div className="mt-1 text-[10px] font-semibold text-slate-500 whitespace-nowrap">
+                {lang === 'ar' ? 'صافي اليوم' : 'Excl. cancelled'}
+              </div>
+            </div>
+            <div className="w-9 h-9 rounded-xl bg-amber-50 border border-amber-200/80 flex items-center justify-center shrink-0">
+              <TrendingUp className="w-4 h-4 text-[#B47D12]" />
+            </div>
+          </div>
+
+          <div className="bg-white border border-slate-200/90 rounded-2xl p-3 sm:p-4 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-[11px] font-bold text-slate-500 whitespace-nowrap">
+                {lang === 'ar' ? 'أصناف المنيو' : 'Menu Items'}
+              </div>
+              <div className="mt-1 text-xl sm:text-2xl font-extrabold text-[#05384C] tabular-nums leading-none">
+                {kpiSummary.totalItems}
+              </div>
+              <div className="mt-1 text-[10px] font-semibold text-emerald-700 tabular-nums whitespace-nowrap">
+                {lang === 'ar' ? `${kpiSummary.availableItems} متاح` : `${kpiSummary.availableItems} active`}
+              </div>
+            </div>
+            <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-100 flex items-center justify-center shrink-0">
+              <Coffee className="w-4 h-4 text-emerald-700" />
+            </div>
           </div>
         </div>
-
-        <div className={`bg-white border rounded-2xl p-4 shadow-2xs flex items-start justify-between gap-3 ${kpiSummary.activeQueue > 0 ? 'border-amber-300' : 'border-slate-200/90'}`}>
-          <div className="min-w-0">
-            <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wide truncate">
-              {lang === 'ar' ? 'قيد الانتظار والتجهيز' : 'Active Queue'}
-            </div>
-            <div className={`mt-1.5 text-2xl font-extrabold tabular-nums ${kpiSummary.activeQueue > 0 ? 'text-amber-700' : 'text-[#05384C]'}`}>
-              {kpiSummary.activeQueue}
-            </div>
-            <div className="mt-1 text-[11px] font-medium text-slate-500 tabular-nums">
-              {lang === 'ar' ? `${pendingOrders.length} جديد · ${heldOrders.length} معلّق` : `${pendingOrders.length} new · ${heldOrders.length} held`}
-            </div>
-          </div>
-          <div className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${kpiSummary.activeQueue > 0 ? 'bg-amber-50 border-amber-200' : 'bg-slate-50 border-slate-100'}`}>
-            <BellRing className={`w-5 h-5 ${kpiSummary.activeQueue > 0 ? 'text-amber-600' : 'text-slate-400'}`} />
-          </div>
-        </div>
-
-        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wide truncate">
-              {lang === 'ar' ? 'مبيعات اليوم' : "Today's Revenue"}
-            </div>
-            <div className="mt-1.5 text-xl sm:text-2xl font-extrabold text-[#05384C] tabular-nums truncate">
-              {formatMoney(kpiSummary.todayRevenue, currency, lang)}
-            </div>
-            <div className="mt-1 text-[11px] font-medium text-slate-500 tabular-nums">
-              {currency} · {lang === 'ar' ? 'غير شامل الملغى' : 'Excl. cancelled'}
-            </div>
-          </div>
-          <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200/80 flex items-center justify-center shrink-0">
-            <TrendingUp className="w-5 h-5 text-[#B47D12]" />
-          </div>
-        </div>
-
-        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wide truncate">
-              {lang === 'ar' ? 'أصناف المنيو' : 'Menu Items'}
-            </div>
-            <div className="mt-1.5 text-2xl font-extrabold text-[#05384C] tabular-nums">
-              {kpiSummary.totalItems}
-            </div>
-            <div className="mt-1 text-[11px] font-medium text-emerald-700 tabular-nums">
-              {lang === 'ar' ? `${kpiSummary.availableItems} متاح حالياً` : `${kpiSummary.availableItems} available`}
-            </div>
-          </div>
-          <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-100 flex items-center justify-center shrink-0">
-            <Coffee className="w-5 h-5 text-emerald-700" />
-          </div>
-        </div>
-      </div>
-
-      {/* Admin Navigation Tabs */}
-      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
-        {tabs.map((tb) => {
-          const Icon = tb.icon;
-          const active = activeTab === tb.id;
-          const badgeOrdersCount = Math.max(pendingOrders.length, unreadOrdersCount);
-          const showPendingBadge = tb.id === 'orders' && badgeOrdersCount > 0;
-          const showHeldBadge = tb.id === 'held' && heldOrders.length > 0;
-          return (
-            <button
-              key={tb.id}
-              onClick={() => {
-                setActiveTab(tb.id);
-                if (tb.id === 'orders') onClearUnreadOrders?.();
-              }}
-              className={`min-h-[44px] px-4 rounded-xl text-xs sm:text-sm font-medium flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                active
-                  ? 'bg-[#06283D] text-white'
-                  : 'bg-white border border-sky-100 text-slate-700 hover:bg-sky-50'
-              }`}
-            >
-              <Icon className="w-4 h-4" />
-              <span>{tb.label}</span>
-              {showPendingBadge && (
-                <span className={`px-2 py-0.5 rounded-full bg-[#D91B23] text-white text-[11px] font-extrabold tabular-nums ${unreadOrdersCount > 0 ? 'animate-pulse' : ''}`}>
-                  {badgeOrdersCount}
-                </span>
-              )}
-              {showHeldBadge && (
-                <span className="px-2 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[11px] font-extrabold tabular-nums">
-                  {heldOrders.length}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
+      )}
 
       {/* TAB 0: POS CASHIER WORKSPACE */}
       {activeTab === 'pos' && effectivePerms.pos && (
@@ -2417,87 +2417,53 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
       {/* TAB 1: ORDERS & KITCHEN POS + PAST SALES CRUD */}
       {activeTab === 'orders' && effectivePerms.orders && (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              {(['all', 'pending', 'on_hold', 'served'] as const).map((st) => (
-                <button
-                  key={st}
-                  onClick={() => {
-                    setRoomTabsView(false);
-                    setOrderFilter(st);
-                  }}
-                  className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                    !roomTabsView && orderFilter === st
-                      ? 'bg-[#05384C] text-[#F7D774]'
-                      : 'bg-white border border-sky-100 text-slate-600 hover:bg-sky-50'
-                  }`}
-                >
-                  {st === 'all'
-                    ? t.allCategories
-                    : st === 'pending'
-                      ? `${t.statusPending} (${pendingOrders.length})`
-                      : st === 'on_hold'
-                        ? `${t.statusOnHold} (${heldOrders.length})`
-                        : t.statusServed}
-                </button>
-              ))}
+        <div className="space-y-3">
+          {/* Primary Single-Row Filter Strip */}
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            {(['all', 'pending', 'on_hold', 'served'] as const).map((st) => (
               <button
+                key={st}
                 type="button"
-                onClick={() => setRoomTabsView((prev) => !prev)}
-                className={`min-h-[38px] px-3.5 rounded-xl text-xs font-extrabold transition-colors cursor-pointer flex items-center gap-1.5 border ${
-                  roomTabsView
+                onClick={() => {
+                  setRoomTabsView(false);
+                  setOrderFilter(st);
+                }}
+                className={`shrink-0 min-h-[38px] px-3 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap border ${
+                  !roomTabsView && orderFilter === st
                     ? 'bg-[#05384C] text-[#F7D774] border-[#05384C]'
-                    : 'bg-amber-50 border-amber-300 text-amber-950 hover:bg-amber-100'
+                    : 'bg-white border-slate-200 text-slate-700 hover:bg-sky-50'
                 }`}
               >
-                <Receipt className="w-3.5 h-3.5" />
-                <span>
-                  {lang === 'ar'
-                    ? `حسابات الغرف (${openRoomTabs.length})`
-                    : `Room Tabs (${openRoomTabs.length})`}
-                </span>
+                {st === 'all'
+                  ? lang === 'ar' ? 'الكل' : 'All'
+                  : st === 'pending'
+                    ? `${lang === 'ar' ? 'انتظار' : 'Pending'} (${pendingOrders.length})`
+                    : st === 'on_hold'
+                      ? `${lang === 'ar' ? 'معلق' : 'Held'} (${heldOrders.length})`
+                      : lang === 'ar' ? 'تم التسليم' : 'Served'}
               </button>
-              <button
-                type="button"
-                onClick={() => setShowExtraOrderFilters((prev) => !prev)}
-                className={`min-h-[38px] px-3 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
-                  showExtraOrderFilters ||
-                  orderFilter === 'preparing' ||
-                  orderFilter === 'ready' ||
-                  orderFilter === 'cancelled'
-                    ? 'bg-sky-50 border-[#0284C7] text-[#05384C]'
-                    : 'bg-white border-sky-100 text-slate-500 hover:bg-sky-50'
-                }`}
-              >
+            ))}
+            <button
+              type="button"
+              onClick={() => setRoomTabsView((prev) => !prev)}
+              className={`shrink-0 min-h-[38px] px-3 rounded-xl text-xs font-extrabold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap border ${
+                roomTabsView
+                  ? 'bg-[#05384C] text-[#F7D774] border-[#05384C]'
+                  : 'bg-amber-50 border-amber-300 text-amber-950 hover:bg-amber-100'
+              }`}
+            >
+              <Receipt className="w-3.5 h-3.5" />
+              <span>
                 {lang === 'ar'
-                  ? (showExtraOrderFilters ? 'إخفاء المراحل' : 'فلاتر إضافية +')
-                  : (showExtraOrderFilters ? 'Hide Stages' : 'More Filters +')}
-              </button>
-              {(showExtraOrderFilters ||
-                orderFilter === 'preparing' ||
-                orderFilter === 'ready' ||
-                orderFilter === 'cancelled') &&
-                (['preparing', 'ready', 'cancelled'] as const).map((st) => (
-                  <button
-                    key={st}
-                    onClick={() => setOrderFilter(st)}
-                    className={`min-h-[38px] px-3 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
-                      orderFilter === st
-                        ? 'bg-[#0284C7] text-white'
-                        : 'bg-white border border-sky-100 text-slate-600 hover:bg-sky-50'
-                    }`}
-                  >
-                    {st === 'preparing'
-                      ? t.statusPreparing
-                      : st === 'ready'
-                        ? t.statusReady
-                        : t.statusCancelled}
-                  </button>
-                ))}
-            </div>
+                  ? `الغرف (${openRoomTabs.length})`
+                  : `Rooms (${openRoomTabs.length})`}
+              </span>
+            </button>
+          </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+          {/* Slim Primary Cashier Bar + Collapsible Tools */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
               {(() => {
                 const lastOrder = orders.find((o) => o.status !== 'cancelled');
                 if (!lastOrder) return null;
@@ -2505,12 +2471,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onOpenReceipt(lastOrder)}
-                    className="min-h-[40px] px-3.5 rounded-xl bg-[#05384C] text-[#F7D774] text-xs font-extrabold flex items-center gap-1.5 hover:brightness-110 cursor-pointer shadow-xs"
+                    className="min-h-[38px] px-3.5 rounded-xl bg-[#05384C] text-[#F7D774] text-xs font-extrabold flex items-center gap-1.5 hover:brightness-110 cursor-pointer"
                   >
                     <Printer className="w-3.5 h-3.5" />
-                    <span>
-                      {lang === 'ar' ? 'إعادة طباعة آخر فاتورة' : 'Reprint Last Receipt'}
-                    </span>
+                    <span>{lang === 'ar' ? 'آخر فاتورة' : 'Last Receipt'}</span>
                   </button>
                 );
               })()}
@@ -2527,70 +2491,114 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       setRefreshingOrders(false);
                     }
                   }}
-                  className="min-h-[40px] px-3.5 rounded-xl border border-sky-200 bg-white text-[#0B4F6C] text-xs font-bold flex items-center gap-1.5 hover:bg-sky-50 disabled:opacity-60 cursor-pointer"
+                  className="min-h-[38px] px-3 rounded-xl border border-sky-200 bg-white text-[#0B4F6C] text-xs font-bold flex items-center gap-1.5 hover:bg-sky-50 disabled:opacity-60 cursor-pointer"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${refreshingOrders ? 'animate-spin' : ''}`} />
-                  <span>{lang === 'ar' ? 'تحديث الطلبات' : 'Refresh'}</span>
+                  <span>{lang === 'ar' ? 'تحديث' : 'Refresh'}</span>
                 </button>
               )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowOrderTools((prev) => !prev)}
+              className={`min-h-[38px] px-3 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                showOrderTools ||
+                showExtraOrderFilters ||
+                orderFilter === 'preparing' ||
+                orderFilter === 'ready' ||
+                orderFilter === 'cancelled'
+                  ? 'bg-sky-50 border-[#0284C7] text-[#05384C]'
+                  : 'bg-white border-slate-200 text-slate-600 hover:bg-sky-50'
+              }`}
+            >
+              {lang === 'ar'
+                ? showOrderTools ? 'إخفاء الأدوات' : 'أدوات وفلاتر +'
+                : showOrderTools ? 'Hide Tools' : 'Tools & Filters +'}
+            </button>
+          </div>
+
+          {(showOrderTools ||
+            showExtraOrderFilters ||
+            orderFilter === 'preparing' ||
+            orderFilter === 'ready' ||
+            orderFilter === 'cancelled') && (
+            <div className="bg-white border border-slate-200 rounded-2xl p-3 flex flex-wrap items-center gap-2">
+              {(['preparing', 'ready', 'cancelled'] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => {
+                    setRoomTabsView(false);
+                    setOrderFilter(st);
+                  }}
+                  className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
+                    !roomTabsView && orderFilter === st
+                      ? 'bg-[#0284C7] text-white border-[#0284C7]'
+                      : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-sky-50'
+                  }`}
+                >
+                  {st === 'preparing'
+                    ? t.statusPreparing
+                    : st === 'ready'
+                      ? t.statusReady
+                      : t.statusCancelled}
+                </button>
+              ))}
               {canEditInvoices && (
                 <button
                   type="button"
                   onClick={() => setReconcileModalOpen(true)}
-                  className="min-h-[40px] px-3.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs font-bold flex items-center gap-1.5 hover:bg-amber-100 cursor-pointer"
+                  className="min-h-[36px] px-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs font-bold flex items-center gap-1.5 hover:bg-amber-100 cursor-pointer"
                 >
-                  <ClipboardCheck className="w-4 h-4 text-amber-700" />
-                  <span>
-                    {lang === 'ar'
-                      ? 'كشوف رويال لاجون (9–11)'
-                      : 'Royal Lagoon Ledger (9–11)'}
-                  </span>
+                  <ClipboardCheck className="w-3.5 h-3.5 text-amber-700" />
+                  <span>{lang === 'ar' ? 'كشوف رويال لاجون (9–11)' : 'Royal Lagoon (9–11)'}</span>
                 </button>
               )}
               {canEditInvoices && (
                 <button
                   type="button"
-                onClick={() => {
-                  const defaultItem = items[0];
-                  const localDt = new Date(Date.now() - new Date().getTimezoneOffset() * 60000)
-                    .toISOString()
-                    .slice(0, 16);
-                  const unitP = defaultItem ? defaultItem.priceEgp : 300;
-                  const sub = unitP;
-                  const taxA = Number(((sub * settings.taxPercent) / 100).toFixed(2));
-                  const srvA = Number(((sub * settings.serviceFeePercent) / 100).toFixed(2));
-                  setIsNewPastOrder(true);
-                  setOrderDateInput(localDt);
-                  setEditingOrder({
-                    id: `past_${Date.now()}`,
-                    orderNumber: `PAST-${String(Math.floor(1000 + Math.random() * 9000))}`,
-                    tableNumber: '101',
-                    customerAlias: 'Past Guest',
-                    items: defaultItem
-                      ? [{ itemId: defaultItem.id, name: getItemName(defaultItem, lang), qty: 1, unitPrice: unitP }]
-                      : [{ itemId: 'custom_item', name: 'Drink', qty: 1, unitPrice: 300 }],
-                    currency: 'EGP',
-                    subtotal: sub,
-                    taxAmount: taxA,
-                    serviceAmount: srvA,
-                    totalAmount: Number((sub + taxA + srvA).toFixed(2)),
-                    paymentMethod: 'cash',
-                    paymentStatus: 'paid',
-                    paymentRef: `PAST-${Date.now().toString().slice(-6)}`,
-                    status: 'served',
-                    language: lang,
-                    notes: '',
-                    createdAt: new Date().toISOString(),
-                  });
-                }}
-                className="min-h-[40px] px-4 rounded-xl bg-[#0B4F6C] text-white text-xs font-bold flex items-center gap-1.5 hover:bg-[#06283D] cursor-pointer shadow-xs"
-              >
-                <Plus className="w-4 h-4 text-[#FCE588]" />
-                <span>{t.addPastOrder}</span>
-              </button>
-            )}
+                  onClick={() => {
+                    const defaultItem = items[0];
+                    const localDt = new Date(Date.now() - new Date().getTimezoneOffset() * 60000)
+                      .toISOString()
+                      .slice(0, 16);
+                    const unitP = defaultItem ? defaultItem.priceEgp : 300;
+                    const sub = unitP;
+                    const taxA = Number(((sub * settings.taxPercent) / 100).toFixed(2));
+                    const srvA = Number(((sub * settings.serviceFeePercent) / 100).toFixed(2));
+                    setIsNewPastOrder(true);
+                    setOrderDateInput(localDt);
+                    setEditingOrder({
+                      id: `past_${Date.now()}`,
+                      orderNumber: `PAST-${String(Math.floor(1000 + Math.random() * 9000))}`,
+                      tableNumber: '101',
+                      customerAlias: 'Past Guest',
+                      items: defaultItem
+                        ? [{ itemId: defaultItem.id, name: getItemName(defaultItem, lang), qty: 1, unitPrice: unitP }]
+                        : [{ itemId: 'custom_item', name: 'Drink', qty: 1, unitPrice: 300 }],
+                      currency: 'EGP',
+                      subtotal: sub,
+                      taxAmount: taxA,
+                      serviceAmount: srvA,
+                      totalAmount: Number((sub + taxA + srvA).toFixed(2)),
+                      paymentMethod: 'cash',
+                      paymentStatus: 'paid',
+                      paymentRef: `PAST-${Date.now().toString().slice(-6)}`,
+                      status: 'served',
+                      language: lang,
+                      notes: '',
+                      createdAt: new Date().toISOString(),
+                    });
+                  }}
+                  className="min-h-[36px] px-3 rounded-xl bg-[#0B4F6C] text-white text-xs font-bold flex items-center gap-1.5 hover:bg-[#06283D] cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5 text-[#FCE588]" />
+                  <span>{t.addPastOrder}</span>
+                </button>
+              )}
             </div>
-          </div>
+          )}
 
           {roomTabsView ? (
             openRoomTabs.length === 0 ? (
@@ -2715,32 +2723,33 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     }`}
                   >
                     <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <div className="text-xs text-slate-500 font-mono-tabular flex items-center gap-1.5 flex-wrap">
-                          <span>#{order.orderNumber} · {t.roomLabel} {order.tableNumber} · {order.language.toUpperCase()}</span>
+                      <div className="min-w-0">
+                        <div className="text-[11px] text-slate-500 font-mono-tabular flex items-center gap-1.5 flex-wrap">
+                          <span dir="ltr">#{order.orderNumber}</span>
+                          <span>· {t.roomLabel} {order.tableNumber} · {order.language.toUpperCase()}</span>
                           {isFreshArrival && (
                             <span className="px-1.5 py-0.5 rounded bg-[#D91B23] text-white text-[9px] font-extrabold uppercase tracking-wider">
                               {lang === 'ar' ? 'جديد!' : 'NEW!'}
                             </span>
                           )}
                         </div>
-                        <h4 className="text-base font-bold text-[#06283D] mt-0.5">
+                        <h4 className="text-sm sm:text-base font-bold text-[#06283D] mt-0.5 truncate">
                           {order.customerAlias}
                         </h4>
-                        <div className="text-[11px] text-slate-400 font-mono-tabular mt-0.5">
+                        <div className="text-[11px] text-slate-400 font-mono-tabular mt-0.5" dir="ltr">
                           {new Date(getOrderTimestampMs(order.createdAt)).toLocaleString()}
                         </div>
                       </div>
-                      <div className="text-end">
-                        <div className="text-base font-bold text-[#0B4F6C] tabular-nums">
+                      <div className="text-end shrink-0">
+                        <div dir="ltr" className="text-base font-extrabold text-[#05384C] tabular-nums whitespace-nowrap">
                           {formatMoney(order.totalAmount, order.currency, lang)}
                         </div>
-                        <div className="text-[10px] text-slate-500 font-mono-tabular">
-                          {eq.EGP} EGP · €{eq.EUR.toFixed(2)} · ${eq.USD.toFixed(2)}
+                        <div dir="ltr" className="text-[10px] text-slate-500 font-mono-tabular whitespace-nowrap">
+                          {eq.EGP} EGP · €{eq.EUR.toFixed(0)} · ${eq.USD.toFixed(0)}
                         </div>
                         <div className="text-xs mt-1.5 flex items-center justify-end gap-1.5 flex-wrap">
                           <span
-                            className={`px-2.5 py-0.5 rounded-lg border text-[10px] font-extrabold tracking-wide ${
+                            className={`px-2 py-0.5 rounded-lg border text-[10px] font-extrabold tracking-wide ${
                               order.status === 'pending'
                                 ? 'bg-rose-50 text-rose-800 border-rose-200'
                                 : order.status === 'preparing'
@@ -2767,7 +2776,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                                       : t.statusCancelled}
                           </span>
                           {order.paymentMethod === 'xpay' && order.paymentStatus === 'pending_verification' ? (
-                            <span className="px-2.5 py-0.5 rounded-md text-[10px] font-extrabold border bg-amber-100 text-amber-950 border-amber-400">
+                            <span className="px-2 py-0.5 rounded-md text-[10px] font-extrabold border bg-amber-100 text-amber-950 border-amber-400">
                               {getXPayPendingLabel(lang)}
                             </span>
                           ) : (
@@ -2775,14 +2784,22 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                               className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
                                 order.paymentStatus === 'paid'
                                   ? 'bg-emerald-50/70 text-emerald-700 border-emerald-200/80'
-                                  : order.paymentStatus === 'pending_gateway' || order.paymentStatus === 'pending_verification'
+                                  : order.paymentStatus === 'pending_gateway' || order.paymentStatus === 'pending_verification' || order.paymentStatus === 'pending_cash'
                                     ? 'bg-amber-50/70 text-amber-800 border-amber-200/80'
                                     : 'bg-slate-50 text-slate-600 border-slate-200'
                               }`}
                             >
                               {order.paymentMethod === 'xpay' && order.paymentStatus === 'paid'
                                 ? (lang === 'ar' ? 'XPay مدفوع ✓' : 'XPay Paid ✓')
-                                : order.paymentStatus}
+                                : order.paymentStatus === 'paid'
+                                  ? (lang === 'ar' ? 'مدفوع' : 'Paid')
+                                  : order.paymentStatus === 'pending_cash'
+                                    ? (lang === 'ar' ? 'بانتظار الكاش' : 'Cash Due')
+                                    : order.paymentStatus === 'pending_gateway'
+                                      ? (lang === 'ar' ? 'بانتظار الفيزا' : 'Card Due')
+                                      : order.paymentStatus === 'pending_verification'
+                                        ? (lang === 'ar' ? 'قيد المراجعة' : 'Pending Review')
+                                        : order.paymentStatus}
                             </span>
                           )}
                         </div>
@@ -2791,11 +2808,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
                     <div className="bg-[#F4FAFC] rounded-xl p-3 space-y-1.5 text-xs">
                       {order.items.map((it, idx) => (
-                        <div key={`${it.itemId}_${idx}`} className="flex justify-between">
-                          <span className="font-medium text-[#06283D]">
+                        <div key={`${it.itemId}_${idx}`} className="flex items-center justify-between gap-2">
+                          <span className="font-medium text-[#06283D] truncate">
                             {it.qty}× {it.name}
                           </span>
-                          <span className="tabular-nums text-slate-600">
+                          <span dir="ltr" className="tabular-nums text-slate-600 whitespace-nowrap shrink-0">
                             {formatMoney(it.unitPrice * it.qty, order.currency, lang)}
                           </span>
                         </div>
@@ -2952,23 +2969,23 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                               items: order.items.map((it) => ({ ...it })),
                             });
                           }}
-                          className="min-h-[38px] px-3 rounded-lg border border-sky-200 bg-sky-50 text-[#0B4F6C] text-xs font-semibold flex items-center gap-1 hover:bg-sky-100 cursor-pointer"
+                          className="min-h-[36px] px-3 rounded-lg border border-sky-200 bg-sky-50 text-[#0B4F6C] text-xs font-semibold flex items-center gap-1 hover:bg-sky-100 cursor-pointer"
                         >
                           <Edit3 className="w-3.5 h-3.5" />
-                          <span>{t.editInvoice}</span>
+                          <span>{lang === 'ar' ? 'تعديل' : 'Edit'}</span>
                         </button>
                       )}
                       <button
                         onClick={() => onOpenReceipt(order)}
-                        className="min-h-[38px] px-3 rounded-lg border border-sky-200 text-[#0B4F6C] text-xs font-medium flex items-center gap-1 hover:bg-sky-50 cursor-pointer"
+                        className="min-h-[36px] px-3 rounded-lg border border-sky-200 text-[#0B4F6C] text-xs font-semibold flex items-center gap-1 hover:bg-sky-50 cursor-pointer"
                       >
                         <Printer className="w-3.5 h-3.5" />
-                        <span>{t.printThermal}</span>
+                        <span>{lang === 'ar' ? 'طباعة' : 'Print'}</span>
                       </button>
                       {canEditInvoices && order.status !== 'served' && order.status !== 'cancelled' && (
                         <button
                           onClick={() => onUpdateOrderStatus(order, 'cancelled')}
-                          className="min-h-[38px] px-3 rounded-lg border border-amber-200 text-amber-700 text-xs font-medium hover:bg-amber-50 cursor-pointer"
+                          className="min-h-[36px] px-2.5 rounded-lg border border-amber-200 text-amber-700 text-xs font-semibold hover:bg-amber-50 cursor-pointer"
                         >
                           {t.cancelOrder}
                         </button>
@@ -2976,11 +2993,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       {canEditInvoices && (
                         <button
                           onClick={() => onDeleteOrder(order)}
-                          className="min-h-[38px] px-3 rounded-lg border border-rose-200 text-rose-700 text-xs font-medium flex items-center gap-1 hover:bg-rose-50 cursor-pointer"
+                          className="min-h-[36px] min-w-[36px] rounded-lg border border-rose-200 text-rose-600 flex items-center justify-center hover:bg-rose-50 cursor-pointer ms-auto"
                           title={t.deleteOrder}
+                          aria-label={t.deleteOrder}
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>{t.deleteItem}</span>
+                          <Trash2 className="w-4 h-4" />
                         </button>
                       )}
                     </div>
@@ -3590,7 +3607,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       key={cat.id}
                       className="rounded-2xl border border-sky-100 bg-[#F8FCFE] overflow-hidden flex flex-col justify-between shadow-2xs"
                     >
-                      <div className="aspect-[4/3] bg-sky-50 relative overflow-hidden">
+                      <div className="aspect-square bg-slate-50 relative overflow-hidden">
                         <img
                           src={resolveAssetUrl(previewImg)}
                           alt={getCategoryName(cat, lang)}
@@ -3599,23 +3616,33 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           className="w-full h-full object-cover"
                         />
                         {cat.imageUrl?.trim() && (
-                          <span className="absolute top-1.5 end-1.5 px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-bold">
+                          <span className="absolute top-1.5 end-1.5 px-1.5 py-0.5 rounded bg-amber-500 text-slate-950 text-[9px] font-bold">
                             Custom
                           </span>
                         )}
                       </div>
-                      <div className="p-2.5 space-y-2">
+                      <div className="p-2.5 space-y-1.5">
                         <div className="text-xs font-bold text-[#06283D] truncate text-center">
                           {getCategoryName(cat, lang)}
                         </div>
                         <button
                           type="button"
                           onClick={() => setEditingCategory({ ...cat })}
-                          className="w-full min-h-[34px] px-2 rounded-lg bg-[#0B4F6C] text-white text-[11px] font-semibold hover:bg-[#06283D] flex items-center justify-center gap-1 cursor-pointer"
+                          className="w-full min-h-[32px] px-2 rounded-lg bg-[#05384C] text-[#F7D774] text-[11px] font-semibold hover:brightness-110 flex items-center justify-center gap-1 cursor-pointer"
                         >
                           <Edit3 className="w-3 h-3" />
-                          <span>{t.changeCategoryPhoto}</span>
+                          <span>{lang === 'ar' ? 'تغيير' : 'Change'}</span>
                         </button>
+                        {cat.imageUrl?.trim() && (
+                          <button
+                            type="button"
+                            onClick={() => onSaveCategory({ ...cat, imageUrl: '' })}
+                            className="w-full min-h-[28px] px-2 rounded-lg border border-sky-200 bg-white text-[#0B4F6C] text-[10px] font-bold hover:bg-sky-50 flex items-center justify-center gap-1 cursor-pointer"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>{lang === 'ar' ? 'صورة Celiano' : 'Use Default'}</span>
+                          </button>
+                        )}
                       </div>
                     </div>
                   );
@@ -3661,7 +3688,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
             {items
               .filter((it) => {
                 if (menuCatFilter !== 'all' && it.categoryId !== menuCatFilter) return false;
@@ -3679,11 +3706,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   <div
                     key={item.id}
                     className={`bg-white border rounded-2xl overflow-hidden flex flex-col justify-between transition-all ${
-                      item.available ? 'border-sky-100' : 'border-rose-200 bg-rose-50/30'
+                      item.available ? 'border-slate-200' : 'border-rose-200 bg-rose-50/30'
                     }`}
                   >
                     <div>
-                      <div className="aspect-[4/3] bg-sky-50 relative">
+                      <div className="aspect-square bg-slate-50 relative overflow-hidden">
                         <img
                           src={resolveAssetUrl(item.imageUrl)}
                           alt={getItemName(item, lang)}
@@ -3694,29 +3721,29 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           }`}
                         />
                         {!item.available && (
-                          <div className="absolute inset-x-3 bottom-3 px-2.5 py-1.5 rounded-lg bg-rose-700/95 text-white text-[11px] font-extrabold text-center tracking-wide">
+                          <div className="absolute inset-x-2 bottom-2 px-2 py-1 rounded-lg bg-rose-700/95 text-white text-[10px] font-extrabold text-center tracking-wide">
                             {lang === 'ar' ? 'غير متوفر' : 'OUT OF STOCK'}
                           </div>
                         )}
                       </div>
-                      <div className="p-4">
-                        <div className="text-xs text-slate-500">
+                      <div className="p-2.5 sm:p-3">
+                        <div className="text-[10px] text-slate-500 truncate">
                           {cat ? getCategoryName(cat, lang) : ''} ·{' '}
                           <span className={item.available ? 'text-emerald-700 font-semibold' : 'text-rose-700 font-bold'}>
                             {item.available
-                              ? lang === 'ar' ? 'متوفر' : 'Available'
-                              : lang === 'ar' ? 'غير متوفر' : 'Out of Stock'}
+                              ? lang === 'ar' ? 'متوفر' : 'Active'
+                              : lang === 'ar' ? 'موقوف' : 'Out'}
                           </span>
                         </div>
-                        <div className="text-sm font-bold text-[#06283D] mt-1">
+                        <div className="text-xs sm:text-sm font-bold text-[#05384C] mt-0.5 truncate">
                           {getItemName(item, lang)}
                         </div>
-                        <div className="mt-2 text-xs font-mono-tabular text-[#0B4F6C]">
-                          {item.priceEgp} EGP · €{item.priceEur.toFixed(2)} · ${item.priceUsd.toFixed(2)}
+                        <div dir="ltr" className="mt-1 text-[11px] font-mono-tabular font-bold text-[#0B4F6C] whitespace-nowrap truncate">
+                          {item.priceEgp} EGP · €{item.priceEur.toFixed(0)} · ${item.priceUsd.toFixed(0)}
                         </div>
                       </div>
                     </div>
-                    <div className="px-4 pb-4 space-y-2">
+                    <div className="px-2.5 sm:px-3 pb-2.5 sm:pb-3 space-y-1.5">
                       <button
                         type="button"
                         disabled={togglingStockId === item.id}
@@ -3728,39 +3755,38 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                             setTogglingStockId(null);
                           }
                         }}
-                        className={`w-full min-h-[38px] px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60 border ${
+                        className={`w-full min-h-[34px] px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition-colors cursor-pointer disabled:opacity-60 border whitespace-nowrap ${
                           item.available
                             ? 'bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-rose-50 hover:border-rose-200 hover:text-rose-700'
                             : 'bg-rose-600 border-rose-700 text-white hover:bg-emerald-600 hover:border-emerald-700'
                         }`}
                       >
-                        {item.available ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                        {item.available ? <EyeOff className="w-3 h-3 shrink-0" /> : <Eye className="w-3 h-3 shrink-0" />}
                         <span>
                           {item.available
-                            ? lang === 'ar' ? 'متوفر · إيقاف مؤقت' : 'Available · Mark Out'
-                            : lang === 'ar' ? 'غير متوفر · إتاحة الآن' : 'Out of Stock · Restore'}
+                            ? lang === 'ar' ? 'إيقاف مؤقت' : 'Mark Out'
+                            : lang === 'ar' ? 'إتاحة الآن' : 'Restore'}
                         </span>
                       </button>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1.5">
                         <button
                           onClick={() => setQuickPriceItem({ ...item })}
-                          className="min-h-[40px] px-3 rounded-xl bg-[#0B4F6C] text-white text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-[#06283D] cursor-pointer"
+                          className="flex-1 min-h-[34px] px-2 rounded-lg bg-[#05384C] text-[#F7D774] text-[11px] font-bold flex items-center justify-center gap-1 hover:brightness-110 cursor-pointer whitespace-nowrap"
                         >
-                          <Edit3 className="w-3.5 h-3.5" />
-                          <span>{t.editPrice}</span>
+                          <span>{lang === 'ar' ? 'السعر' : 'Price'}</span>
                         </button>
                         <button
                           onClick={() => setEditingItem({ ...item })}
-                          className="flex-1 min-h-[40px] rounded-xl bg-sky-50 border border-sky-200 text-[#0B4F6C] text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-sky-100 cursor-pointer"
+                          className="flex-1 min-h-[34px] px-2 rounded-lg bg-sky-50 border border-sky-200 text-[#05384C] text-[11px] font-bold flex items-center justify-center hover:bg-sky-100 cursor-pointer whitespace-nowrap"
                         >
-                          <span>{t.editMenuItem}</span>
+                          <span>{lang === 'ar' ? 'تعديل' : 'Edit'}</span>
                         </button>
                         <button
                           onClick={() => onDeleteMenuItem(item.id)}
-                          className="min-h-[40px] min-w-[40px] rounded-xl border border-rose-200 text-rose-600 flex items-center justify-center hover:bg-rose-50 cursor-pointer"
+                          className="min-h-[34px] min-w-[34px] rounded-lg border border-rose-200 text-rose-600 flex items-center justify-center hover:bg-rose-50 cursor-pointer shrink-0"
                           aria-label={t.deleteItem}
                         >
-                          <Trash2 className="w-4 h-4" />
+                          <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     </div>
@@ -3773,92 +3799,149 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
       {/* TAB 3: SMART INVENTORY & DRINK COSTING */}
       {activeTab === 'inventory' && effectivePerms.inventory && (
-        <div className="space-y-6">
+        <div className="space-y-4">
           {canManageCatalog && (
-            <div className="bg-white border border-sky-100 rounded-2xl p-5">
-              <h3 className="text-sm font-bold text-[#06283D] mb-4">{t.addInventoryItem}</h3>
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  if (!newInvNameEn.trim() || !newInvSku.trim()) return;
-                  await onSaveInventoryItem({
-                    id: `inv_${Date.now()}`,
-                    sku: newInvSku.trim().toUpperCase(),
-                    nameAr: newInvNameAr.trim() || newInvNameEn.trim(),
-                    nameEn: newInvNameEn.trim(),
-                    unit: 'servings',
-                    quantity: Number(newInvQty),
-                    minThreshold: Number(newInvMin),
-                    costPerUnitUsd: Number(newInvCostUsd) || 1.0,
-                    supplier: 'Coastal Supply',
-                  });
-                  setNewInvNameAr('');
-                  setNewInvNameEn('');
-                  setNewInvSku('');
-                }}
-                className="grid grid-cols-1 sm:grid-cols-6 gap-3"
+            <div className="bg-white border border-sky-100 rounded-2xl overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setShowAddInventoryForm((v) => !v)}
+                className="w-full px-4 py-3.5 flex items-center justify-between gap-2 text-start hover:bg-sky-50/50 transition-colors cursor-pointer"
               >
-                <input
-                  type="text"
-                  required
-                  placeholder="SKU (e.g. COF-09)"
-                  value={newInvSku}
-                  onChange={(e) => setNewInvSku(e.target.value)}
-                  className="min-h-[42px] px-3 rounded-xl border border-sky-200 text-xs"
+                <span className="text-sm font-bold text-[#05384C] inline-flex items-center gap-2">
+                  <Plus className="w-4 h-4 text-[#0284C7]" />
+                  <span>{t.addInventoryItem}</span>
+                </span>
+                <ChevronRight
+                  className={`w-4 h-4 text-slate-400 transition-transform ${
+                    showAddInventoryForm || inventory.length === 0 ? 'rotate-90' : ''
+                  }`}
                 />
-                <input
-                  type="text"
-                  required
-                  placeholder="Name (EN)"
-                  value={newInvNameEn}
-                  onChange={(e) => setNewInvNameEn(e.target.value)}
-                  className="min-h-[42px] px-3 rounded-xl border border-sky-200 text-xs"
-                />
-                <input
-                  type="text"
-                  placeholder="الاسم (AR)"
-                  value={newInvNameAr}
-                  onChange={(e) => setNewInvNameAr(e.target.value)}
-                  className="min-h-[42px] px-3 rounded-xl border border-sky-200 text-xs"
-                />
-                <input
-                  type="number"
-                  min={0}
-                  placeholder="Qty"
-                  value={newInvQty}
-                  onChange={(e) => setNewInvQty(Number(e.target.value))}
-                  className="min-h-[42px] px-3 rounded-xl border border-sky-200 text-xs tabular-nums"
-                />
-                <input
-                  type="number"
-                  min={0}
-                  step="0.05"
-                  placeholder="Cost USD"
-                  value={newInvCostUsd}
-                  onChange={(e) => setNewInvCostUsd(Number(e.target.value))}
-                  className="min-h-[42px] px-3 rounded-xl border border-sky-200 text-xs tabular-nums"
-                />
-                <button
-                  type="submit"
-                  className="min-h-[42px] rounded-xl bg-[#0B4F6C] text-white text-xs font-semibold hover:bg-[#06283D] cursor-pointer"
+              </button>
+              {(showAddInventoryForm || inventory.length === 0) && (
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!newInvNameEn.trim() || !newInvSku.trim()) return;
+                    await onSaveInventoryItem({
+                      id: `inv_${Date.now()}`,
+                      sku: newInvSku.trim().toUpperCase(),
+                      nameAr: newInvNameAr.trim() || newInvNameEn.trim(),
+                      nameEn: newInvNameEn.trim(),
+                      unit: 'servings',
+                      quantity: Number(newInvQty),
+                      minThreshold: Number(newInvMin),
+                      costPerUnitUsd: Number(newInvCostUsd) || 1.0,
+                      supplier: 'Coastal Supply',
+                    });
+                    setNewInvNameAr('');
+                    setNewInvNameEn('');
+                    setNewInvSku('');
+                    setShowAddInventoryForm(false);
+                  }}
+                  className="px-4 pb-4 pt-2 border-t border-sky-100 grid grid-cols-2 sm:grid-cols-6 gap-2.5 items-end"
                 >
-                  {t.addInventoryItem}
-                </button>
-              </form>
+                  <label className="space-y-1 col-span-1">
+                    <span className="text-[11px] font-semibold text-slate-600 block">
+                      {lang === 'ar' ? 'الكود (SKU)' : 'SKU Code'}
+                    </span>
+                    <input
+                      type="text"
+                      required
+                      dir="ltr"
+                      placeholder="COF-09"
+                      value={newInvSku}
+                      onChange={(e) => setNewInvSku(e.target.value)}
+                      className="w-full min-h-[40px] px-3 rounded-xl border border-sky-200 text-xs font-mono-tabular"
+                    />
+                  </label>
+                  <label className="space-y-1 col-span-1">
+                    <span className="text-[11px] font-semibold text-slate-600 block">
+                      {lang === 'ar' ? 'الاسم (EN)' : 'Name (EN)'}
+                    </span>
+                    <input
+                      type="text"
+                      required
+                      dir="ltr"
+                      placeholder="Espresso Beans"
+                      value={newInvNameEn}
+                      onChange={(e) => setNewInvNameEn(e.target.value)}
+                      className="w-full min-h-[40px] px-3 rounded-xl border border-sky-200 text-xs"
+                    />
+                  </label>
+                  <label className="space-y-1 col-span-2 sm:col-span-1">
+                    <span className="text-[11px] font-semibold text-slate-600 block">
+                      {lang === 'ar' ? 'الاسم بالعربية' : 'Name (AR)'}
+                    </span>
+                    <input
+                      type="text"
+                      dir="rtl"
+                      placeholder={lang === 'ar' ? 'بن إسبريسو' : 'الاسم بالعربي'}
+                      value={newInvNameAr}
+                      onChange={(e) => setNewInvNameAr(e.target.value)}
+                      className="w-full min-h-[40px] px-3 rounded-xl border border-sky-200 text-xs"
+                    />
+                  </label>
+                  <label className="space-y-1 col-span-1">
+                    <span className="text-[11px] font-semibold text-slate-600 block">
+                      {lang === 'ar' ? 'الكمية' : 'Quantity'}
+                    </span>
+                    <input
+                      type="number"
+                      dir="ltr"
+                      min={0}
+                      value={newInvQty}
+                      onChange={(e) => setNewInvQty(Number(e.target.value))}
+                      className="w-full min-h-[40px] px-3 rounded-xl border border-sky-200 text-xs tabular-nums text-center"
+                    />
+                  </label>
+                  <label className="space-y-1 col-span-1">
+                    <span className="text-[11px] font-semibold text-slate-600 block">
+                      {lang === 'ar' ? 'التكلفة (USD)' : 'Cost (USD)'}
+                    </span>
+                    <input
+                      type="number"
+                      dir="ltr"
+                      min={0}
+                      step="0.05"
+                      value={newInvCostUsd}
+                      onChange={(e) => setNewInvCostUsd(Number(e.target.value))}
+                      className="w-full min-h-[40px] px-3 rounded-xl border border-sky-200 text-xs tabular-nums text-center"
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    className="col-span-2 sm:col-span-1 min-h-[40px] rounded-xl bg-[#05384C] text-white text-xs font-bold hover:bg-[#0B4F6C] cursor-pointer whitespace-nowrap px-3"
+                  >
+                    {lang === 'ar' ? 'حفظ المادة' : 'Save Item'}
+                  </button>
+                </form>
+              )}
             </div>
           )}
 
           <div className="bg-white border border-sky-100 rounded-2xl overflow-x-auto">
-            <table className="w-full text-start text-xs sm:text-sm">
+            <table className="w-full text-start text-xs sm:text-sm min-w-[640px]">
               <thead className="bg-[#F4FAFC] border-b border-sky-100 text-slate-600">
                 <tr>
-                  <th className="py-3.5 px-4 text-start font-semibold">SKU</th>
-                  <th className="py-3.5 px-4 text-start font-semibold">Item</th>
-                  <th className="py-3.5 px-4 text-end font-semibold">Qty</th>
-                  <th className="py-3.5 px-4 text-end font-semibold">{t.unitCost}</th>
-                  <th className="py-3.5 px-4 text-end font-semibold">Threshold</th>
-                  <th className="py-3.5 px-4 text-start font-semibold">Status</th>
-                  <th className="py-3.5 px-4 text-end font-semibold">Action</th>
+                  <th className="py-3 px-3.5 text-start font-semibold whitespace-nowrap">
+                    {lang === 'ar' ? 'الكود' : 'SKU'}
+                  </th>
+                  <th className="py-3 px-3.5 text-start font-semibold whitespace-nowrap">
+                    {lang === 'ar' ? 'المادة' : 'Item'}
+                  </th>
+                  <th className="py-3 px-3.5 text-end font-semibold whitespace-nowrap">
+                    {lang === 'ar' ? 'الكمية' : 'Qty'}
+                  </th>
+                  <th className="py-3 px-3.5 text-end font-semibold whitespace-nowrap">{t.unitCost}</th>
+                  <th className="py-3 px-3.5 text-end font-semibold whitespace-nowrap">
+                    {lang === 'ar' ? 'الحد الأدنى' : 'Min'}
+                  </th>
+                  <th className="py-3 px-3.5 text-start font-semibold whitespace-nowrap">
+                    {lang === 'ar' ? 'الحالة' : 'Status'}
+                  </th>
+                  <th className="py-3 px-3.5 text-end font-semibold whitespace-nowrap">
+                    {lang === 'ar' ? 'إجراء' : 'Action'}
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-sky-50">
@@ -3867,21 +3950,23 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   const unitCostEgp = Math.round(inv.costPerUnitUsd * (settings.rateEgpPerUsd || 50));
                   return (
                     <tr key={inv.id} className="hover:bg-sky-50/40">
-                      <td className="py-3 px-4 font-mono-tabular text-xs text-slate-500">{inv.sku}</td>
-                      <td className="py-3 px-4 font-medium text-[#06283D]">
+                      <td className="py-3 px-3.5 font-mono-tabular text-xs text-slate-500 whitespace-nowrap" dir="ltr">
+                        {inv.sku}
+                      </td>
+                      <td className="py-3 px-3.5 font-medium text-[#06283D]">
                         <div>{lang === 'ar' ? inv.nameAr : inv.nameEn}</div>
                         <div className="text-[10px] text-slate-400">{inv.supplier}</div>
                       </td>
-                      <td className="py-3 px-4 text-end font-semibold tabular-nums">
+                      <td className="py-3 px-3.5 text-end font-semibold tabular-nums whitespace-nowrap" dir="ltr">
                         {inv.quantity} {inv.unit}
                       </td>
-                      <td className="py-3 px-4 text-end font-mono-tabular text-xs text-slate-700">
+                      <td className="py-3 px-3.5 text-end font-mono-tabular text-xs text-slate-700 whitespace-nowrap" dir="ltr">
                         ${inv.costPerUnitUsd.toFixed(2)} ({unitCostEgp} EGP)
                       </td>
-                      <td className="py-3 px-4 text-end tabular-nums text-slate-500">
+                      <td className="py-3 px-3.5 text-end tabular-nums text-slate-500 whitespace-nowrap" dir="ltr">
                         {inv.minThreshold}
                       </td>
-                      <td className="py-3 px-4">
+                      <td className="py-3 px-3.5 whitespace-nowrap">
                         {isLow ? (
                           <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700">
                             <AlertTriangle className="w-3.5 h-3.5" />
@@ -3890,17 +3975,17 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         ) : (
                           <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
                             <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>OK</span>
+                            <span>{lang === 'ar' ? 'متوفر' : 'OK'}</span>
                           </span>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-end">
+                      <td className="py-3 px-3.5 text-end whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">
                           <button
                             onClick={() =>
                               onSaveInventoryItem({ ...inv, quantity: inv.quantity + 10 })
                             }
-                            className="min-h-[34px] px-2.5 rounded-lg bg-sky-50 border border-sky-200 text-xs font-semibold text-[#0B4F6C] hover:bg-sky-100 cursor-pointer"
+                            className="min-h-[34px] px-2.5 rounded-lg bg-sky-50 border border-sky-200 text-xs font-semibold text-[#0B4F6C] hover:bg-sky-100 cursor-pointer whitespace-nowrap"
                           >
                             {t.restockPlus10}
                           </button>
@@ -3909,12 +3994,14 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                               <button
                                 onClick={() => setEditingInv({ ...inv })}
                                 className="min-h-[34px] px-2.5 rounded-lg border border-sky-200 text-[#0B4F6C] hover:bg-sky-50 cursor-pointer"
+                                aria-label="Edit"
                               >
                                 <Edit3 className="w-3.5 h-3.5" />
                               </button>
                               <button
                                 onClick={() => onDeleteInventoryItem(inv.id)}
                                 className="min-h-[34px] px-2.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                aria-label="Delete"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
@@ -3931,19 +4018,23 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
           {/* Drink Costing & Profit Margin Table */}
           <div className="bg-white border border-sky-100 rounded-2xl overflow-hidden">
-            <div className="px-5 py-4 bg-[#F4FAFC] border-b border-sky-100 flex items-center justify-between">
+            <div className="px-4 py-3.5 bg-[#F4FAFC] border-b border-sky-100 flex items-center justify-between gap-2">
               <h4 className="text-sm font-bold text-[#06283D]">{t.drinkCostAnalysis}</h4>
-              <span className="text-xs text-slate-500">{items.length} items</span>
+              <span className="text-xs text-slate-500 tabular-nums whitespace-nowrap">
+                {items.length} {lang === 'ar' ? 'صنف' : 'items'}
+              </span>
             </div>
             <div className="overflow-x-auto max-h-[360px]">
-              <table className="w-full text-start text-xs">
+              <table className="w-full text-start text-xs min-w-[520px]">
                 <thead className="bg-sky-50/50 border-b border-sky-100 text-slate-600 sticky top-0">
                   <tr>
-                    <th className="py-2.5 px-4 text-start font-semibold">{t.itemCol}</th>
-                    <th className="py-2.5 px-4 text-start font-semibold">SKU</th>
-                    <th className="py-2.5 px-4 text-end font-semibold">{t.sellingPrice}</th>
-                    <th className="py-2.5 px-4 text-end font-semibold">{t.unitCost}</th>
-                    <th className="py-2.5 px-4 text-end font-semibold">{t.profitMargin}</th>
+                    <th className="py-2.5 px-3.5 text-start font-semibold whitespace-nowrap">{t.itemCol}</th>
+                    <th className="py-2.5 px-3.5 text-start font-semibold whitespace-nowrap">
+                      {lang === 'ar' ? 'الكود' : 'SKU'}
+                    </th>
+                    <th className="py-2.5 px-3.5 text-end font-semibold whitespace-nowrap">{t.sellingPrice}</th>
+                    <th className="py-2.5 px-3.5 text-end font-semibold whitespace-nowrap">{t.unitCost}</th>
+                    <th className="py-2.5 px-3.5 text-end font-semibold whitespace-nowrap">{t.profitMargin}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-sky-50">
@@ -3956,19 +4047,19 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     const marginPct = it.priceEgp > 0 ? Math.round((marginEgp / it.priceEgp) * 100) : 0;
                     return (
                       <tr key={`cost_${it.id}`} className="hover:bg-sky-50/40">
-                        <td className="py-2.5 px-4 font-semibold text-[#06283D]">
+                        <td className="py-2.5 px-3.5 font-semibold text-[#06283D]">
                           {getItemName(it, lang)}
                         </td>
-                        <td className="py-2.5 px-4 font-mono-tabular text-slate-500">
+                        <td className="py-2.5 px-3.5 font-mono-tabular text-slate-500 whitespace-nowrap" dir="ltr">
                           {linkedInv?.sku || it.inventoryId || '-'}
                         </td>
-                        <td className="py-2.5 px-4 text-end font-bold tabular-nums">
+                        <td className="py-2.5 px-3.5 text-end font-bold tabular-nums whitespace-nowrap" dir="ltr">
                           {formatMoney(it.priceEgp, 'EGP', lang)}
                         </td>
-                        <td className="py-2.5 px-4 text-end tabular-nums text-rose-700">
+                        <td className="py-2.5 px-3.5 text-end tabular-nums text-rose-700 whitespace-nowrap" dir="ltr">
                           {formatMoney(costEgp, 'EGP', lang)}
                         </td>
-                        <td className="py-2.5 px-4 text-end font-bold tabular-nums text-emerald-700">
+                        <td className="py-2.5 px-3.5 text-end font-bold tabular-nums text-emerald-700 whitespace-nowrap" dir="ltr">
                           {formatMoney(marginEgp, 'EGP', lang)} ({marginPct}%)
                         </td>
                       </tr>
@@ -3983,103 +4074,111 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
       {/* TAB 4: SALES REPORTS & FX ANALYTICS */}
       {activeTab === 'analytics' && effectivePerms.analytics && (
-        <div className="space-y-6">
-          {/* Controls Bar: Period Filters, Currency Conversion, Inline FX Rate Editor, Save & Print */}
-          <div className="no-print bg-white border border-sky-100 rounded-2xl p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <Calendar className="w-4 h-4 text-[#0284C7]" />
-                {(
-                  [
-                    { id: 'daily', label: t.reportDaily },
-                    { id: 'weekly', label: t.reportWeekly },
-                    { id: 'monthly', label: t.reportMonthly },
-                    { id: 'custom', label: t.reportCustom },
-                  ] as const
-                ).map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => setReportPeriod(p.id)}
-                    className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                      reportPeriod === p.id
-                        ? 'bg-[#06283D] text-white'
-                        : 'bg-[#F4FAFC] border border-sky-200 text-[#06283D] hover:bg-sky-100'
-                    }`}
-                  >
-                    {p.label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                {canEditInvoices && (
-                  <button
-                    type="button"
-                    onClick={() => setReconcileModalOpen(true)}
-                    className="min-h-[38px] px-3.5 rounded-xl bg-amber-50 border border-amber-300 text-xs font-bold text-amber-950 flex items-center gap-1.5 hover:bg-amber-100 cursor-pointer"
-                  >
-                    <ClipboardCheck className="w-3.5 h-3.5 text-amber-700" />
-                    <span>
-                      {lang === 'ar'
-                        ? 'مقارنة كشوف رويال لاجون (9–11)'
-                        : 'Royal Lagoon Ledger (9–11)'}
-                    </span>
-                  </button>
-                )}
+        <div className="space-y-4">
+          {/* Compact Controls Bar */}
+          <div className="no-print bg-white border border-sky-100 rounded-2xl p-4 space-y-3">
+            {/* Row 1: Period Selector */}
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              <Calendar className="w-4 h-4 text-[#0284C7] shrink-0" />
+              {(
+                [
+                  { id: 'daily', label: t.reportDaily },
+                  { id: 'weekly', label: t.reportWeekly },
+                  { id: 'monthly', label: t.reportMonthly },
+                  { id: 'custom', label: t.reportCustom },
+                ] as const
+              ).map((p) => (
                 <button
+                  key={p.id}
                   type="button"
-                  disabled={busyReportAction}
-                  onClick={handleSaveReport}
-                  className="min-h-[38px] px-4 rounded-xl bg-sky-50 border border-sky-200 text-xs font-semibold text-[#0B4F6C] flex items-center gap-1.5 hover:bg-sky-100 disabled:opacity-60 cursor-pointer"
+                  onClick={() => setReportPeriod(p.id)}
+                  className={`min-h-[36px] px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    reportPeriod === p.id
+                      ? 'bg-[#05384C] text-white'
+                      : 'bg-[#F4FAFC] border border-sky-200 text-[#05384C] hover:bg-sky-100'
+                  }`}
                 >
-                  <Save className="w-3.5 h-3.5" />
-                  <span>{t.saveReport}</span>
+                  {p.label}
                 </button>
-                <button
-                  type="button"
-                  disabled={busyReportAction}
-                  onClick={handleExportReportCsv}
-                  className="min-h-[38px] px-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800 flex items-center gap-1.5 hover:bg-emerald-100 disabled:opacity-60 cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>CSV / Excel</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={busyReportAction}
-                  onClick={() => handlePrintReport()}
-                  className="min-h-[38px] px-4 rounded-xl bg-[#0B4F6C] text-white text-xs font-semibold flex items-center gap-1.5 hover:bg-[#06283D] disabled:opacity-60 cursor-pointer"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>{t.exportPdf}</span>
-                </button>
-                {reportSavedToast && (
-                  <span className="text-xs font-semibold text-emerald-700 flex items-center gap-1">
-                    <FileCheck className="w-4 h-4" />
-                    OK
-                  </span>
-                )}
-              </div>
+              ))}
             </div>
 
-            {/* Auto-orientation & save location summary */}
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-[#F4FAFC] border border-sky-100 rounded-xl px-3.5 py-2.5 text-[#0B4F6C]">
-              <span className="font-semibold">
-                {lang === 'ar'
-                  ? `توجيه الصفحة التلقائي: ${autoOrientationInfo.reasonAr}`
-                  : `Auto Page Layout: ${autoOrientationInfo.reasonEn}`}
-              </span>
-              <span className="text-slate-600">
-                {lang === 'ar'
-                  ? 'الحفظ: أرشيف التطبيق بالأسفل + مجلد التنزيلات/المستندات باسم التاريخ والوقت'
-                  : 'Saves to: In-App Archive below + Device Downloads/Documents (timestamped filename)'}
-              </span>
+            {reportPeriod === 'custom' && (
+              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-sky-50 text-xs">
+                <label className="flex items-center gap-1.5">
+                  <span className="font-semibold text-slate-600">{t.reportFrom}:</span>
+                  <input
+                    type="date"
+                    dir="ltr"
+                    value={customFrom}
+                    onChange={(e) => setCustomFrom(e.target.value)}
+                    className="min-h-[36px] px-2.5 rounded-lg border border-sky-200 bg-[#F4FAFC]"
+                  />
+                </label>
+                <label className="flex items-center gap-1.5">
+                  <span className="font-semibold text-slate-600">{t.reportTo}:</span>
+                  <input
+                    type="date"
+                    dir="ltr"
+                    value={customTo}
+                    onChange={(e) => setCustomTo(e.target.value)}
+                    className="min-h-[36px] px-2.5 rounded-lg border border-sky-200 bg-[#F4FAFC]"
+                  />
+                </label>
+              </div>
+            )}
+
+            {/* Row 2: Compact Primary Export Bar + Collapsible Options */}
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={busyReportAction}
+                onClick={() => handlePrintReport()}
+                className="min-h-[38px] px-3.5 rounded-xl bg-[#05384C] text-white text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-[#0B4F6C] disabled:opacity-60 cursor-pointer whitespace-nowrap"
+              >
+                <Printer className="w-3.5 h-3.5 shrink-0" />
+                <span>{lang === 'ar' ? 'تصدير PDF' : 'Export PDF'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={busyReportAction}
+                onClick={handleExportReportCsv}
+                className="min-h-[38px] px-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 flex items-center justify-center gap-1.5 hover:bg-emerald-100 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span>Excel / CSV</span>
+              </button>
+              <button
+                type="button"
+                disabled={busyReportAction}
+                onClick={handleSaveReport}
+                className="min-h-[38px] px-3.5 rounded-xl bg-sky-50 border border-sky-200 text-xs font-semibold text-[#0B4F6C] flex items-center justify-center gap-1.5 hover:bg-sky-100 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+              >
+                <Save className="w-3.5 h-3.5 shrink-0" />
+                <span>{lang === 'ar' ? 'حفظ التقرير' : 'Save'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowReportOptions((v) => !v)}
+                className={`min-h-[38px] px-3.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                  showReportOptions
+                    ? 'bg-sky-100 border-[#0284C7] text-[#05384C]'
+                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <span>{showReportOptions ? (lang === 'ar' ? 'إخفاء الخيارات' : 'Hide Options') : lang === 'ar' ? 'خيارات وسعر الصرف +' : 'Options & FX +'}</span>
+              </button>
+              {reportSavedToast && (
+                <span className="col-span-2 text-xs font-semibold text-emerald-700 flex items-center gap-1">
+                  <FileCheck className="w-4 h-4" />
+                  {lang === 'ar' ? 'تم الحفظ' : 'Saved'}
+                </span>
+              )}
             </div>
 
             {reportActionStatus && (
               <div
-                className={`rounded-xl border px-4 py-3 text-xs flex items-start justify-between gap-3 ${
+                className={`rounded-xl border px-3.5 py-2.5 text-xs flex items-start justify-between gap-2 ${
                   reportActionStatus.ok
                     ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
                     : 'bg-amber-50 border-amber-200 text-amber-900'
@@ -4102,123 +4201,128 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               </div>
             )}
 
-            {reportPeriod === 'custom' && (
-              <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-sky-50 text-xs">
-                <label className="flex items-center gap-2">
-                  <span className="font-semibold text-slate-600">{t.reportFrom}:</span>
-                  <input
-                    type="date"
-                    value={customFrom}
-                    onChange={(e) => setCustomFrom(e.target.value)}
-                    className="min-h-[38px] px-3 rounded-lg border border-sky-200 bg-[#F4FAFC]"
-                  />
-                </label>
-                <label className="flex items-center gap-2">
-                  <span className="font-semibold text-slate-600">{t.reportTo}:</span>
-                  <input
-                    type="date"
-                    value={customTo}
-                    onChange={(e) => setCustomTo(e.target.value)}
-                    className="min-h-[38px] px-3 rounded-lg border border-sky-200 bg-[#F4FAFC]"
-                  />
-                </label>
-              </div>
-            )}
-
-            <div className="pt-3 border-t border-sky-100 flex flex-wrap items-center justify-between gap-4">
-              {/* Currency Display Mode */}
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setReportCurrencyMode('original')}
-                  className={`min-h-[38px] px-3.5 rounded-xl text-xs font-medium border cursor-pointer ${
-                    reportCurrencyMode === 'original'
-                      ? 'bg-sky-50 border-[#0284C7] text-[#06283D] font-semibold'
-                      : 'bg-white border-slate-200 text-slate-600'
-                  }`}
-                >
-                  {t.keepOriginalCurrencies}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setReportCurrencyMode('egp')}
-                  className={`min-h-[38px] px-3.5 rounded-xl text-xs font-medium border cursor-pointer ${
-                    reportCurrencyMode === 'egp'
-                      ? 'bg-sky-50 border-[#0284C7] text-[#06283D] font-semibold'
-                      : 'bg-white border-slate-200 text-slate-600'
-                  }`}
-                >
-                  {t.convertAllToEgp}
-                </button>
-              </div>
-
-              {/* Inline Editable Exchange Rates (Owner / Manager only) */}
-              {canManageCatalog && (
-                <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <label className="flex items-center gap-1.5 bg-[#F4FAFC] border border-sky-200 rounded-xl px-3 min-h-[38px]">
-                    <span className="text-slate-600 font-medium">{t.rateUsdToEgp}:</span>
-                    <input
-                      type="number"
-                      step="0.1"
-                      min="1"
-                      value={fxUsdToEgp}
-                      onChange={(e) => setFxUsdToEgp(Number(e.target.value))}
-                      className="w-16 bg-transparent font-bold text-[#06283D] tabular-nums focus:outline-none text-center"
-                    />
-                  </label>
-                  <label className="flex items-center gap-1.5 bg-[#F4FAFC] border border-sky-200 rounded-xl px-3 min-h-[38px]">
-                    <span className="text-slate-600 font-medium">{t.rateEurToEgp}:</span>
-                    <input
-                      type="number"
-                      step="0.1"
-                      min="1"
-                      value={fxEurToEgp}
-                      onChange={(e) => setFxEurToEgp(Number(e.target.value))}
-                      className="w-16 bg-transparent font-bold text-[#06283D] tabular-nums focus:outline-none text-center"
-                    />
-                  </label>
+            {/* Collapsible Options: Currency Mode, Exchange Rates, Ledger Reconciliation & Layout Hint */}
+            {showReportOptions && (
+              <div className="pt-3 border-t border-sky-100 space-y-3">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={handleApplyInlineFxRates}
-                    className="min-h-[38px] px-3.5 rounded-xl bg-[#0284C7] text-white font-semibold hover:bg-[#0369A1] cursor-pointer"
+                    onClick={() => setReportCurrencyMode('original')}
+                    className={`min-h-[36px] px-3 rounded-xl text-xs font-medium border cursor-pointer whitespace-nowrap ${
+                      reportCurrencyMode === 'original'
+                        ? 'bg-sky-50 border-[#0284C7] text-[#05384C] font-semibold'
+                        : 'bg-white border-slate-200 text-slate-600'
+                    }`}
                   >
-                    {t.saveChanges}
+                    {t.keepOriginalCurrencies}
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setReportCurrencyMode('egp')}
+                    className={`min-h-[36px] px-3 rounded-xl text-xs font-medium border cursor-pointer whitespace-nowrap ${
+                      reportCurrencyMode === 'egp'
+                        ? 'bg-sky-50 border-[#0284C7] text-[#05384C] font-semibold'
+                        : 'bg-white border-slate-200 text-slate-600'
+                    }`}
+                  >
+                    {t.convertAllToEgp}
+                  </button>
+                  {canEditInvoices && (
+                    <button
+                      type="button"
+                      onClick={() => setReconcileModalOpen(true)}
+                      className="min-h-[36px] px-3 rounded-xl bg-amber-50 border border-amber-300 text-xs font-bold text-amber-950 flex items-center gap-1.5 hover:bg-amber-100 cursor-pointer whitespace-nowrap"
+                    >
+                      <ClipboardCheck className="w-3.5 h-3.5 text-amber-700" />
+                      <span>
+                        {lang === 'ar' ? 'مقارنة رويال لاجون (9–11)' : 'Royal Lagoon Ledger'}
+                      </span>
+                    </button>
+                  )}
                 </div>
-              )}
-            </div>
+
+                {canManageCatalog && (
+                  <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-end gap-2 text-xs">
+                    <label className="space-y-1">
+                      <span className="text-[11px] font-semibold text-slate-600 block">
+                        {t.rateUsdToEgp}
+                      </span>
+                      <input
+                        type="number"
+                        dir="ltr"
+                        step="0.1"
+                        min="1"
+                        value={fxUsdToEgp}
+                        onChange={(e) => setFxUsdToEgp(Number(e.target.value))}
+                        className="w-full sm:w-24 min-h-[38px] px-3 rounded-xl border border-sky-200 bg-[#F4FAFC] font-bold text-[#05384C] tabular-nums text-center"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[11px] font-semibold text-slate-600 block">
+                        {t.rateEurToEgp}
+                      </span>
+                      <input
+                        type="number"
+                        dir="ltr"
+                        step="0.1"
+                        min="1"
+                        value={fxEurToEgp}
+                        onChange={(e) => setFxEurToEgp(Number(e.target.value))}
+                        className="w-full sm:w-24 min-h-[38px] px-3 rounded-xl border border-sky-200 bg-[#F4FAFC] font-bold text-[#05384C] tabular-nums text-center"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={handleApplyInlineFxRates}
+                      className="col-span-2 sm:col-span-1 min-h-[38px] px-4 rounded-xl bg-[#0284C7] text-white font-semibold hover:bg-[#0369A1] cursor-pointer whitespace-nowrap"
+                    >
+                      {t.saveChanges}
+                    </button>
+                  </div>
+                )}
+
+                <div className="text-[11px] bg-[#F4FAFC] border border-sky-100 rounded-xl px-3 py-2 text-[#0B4F6C] leading-relaxed">
+                  {lang === 'ar'
+                    ? `توجيه الطباعة التلقائي: ${autoOrientationInfo.reasonAr}`
+                    : `Auto Page Layout: ${autoOrientationInfo.reasonEn}`}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Printable Formatted Report Container */}
-          <div id="formatted-report-print-area" className="space-y-6">
+          <div id="formatted-report-print-area" className="space-y-4">
             {/* Report Print Header */}
-            <div className="bg-white border border-sky-100 rounded-2xl p-6 flex flex-wrap items-center justify-between gap-4">
-              <div className="flex items-center gap-3">
-                <CoastalLogo palette={settings.logoPalette} logoUrl={settings.logoUrl} size={44} />
-                <div>
-                  <h3 className="text-base sm:text-lg font-bold text-[#06283D]">{settings.cafeName}</h3>
-                  <div className="text-xs text-slate-500">
+            <div className="bg-white border border-sky-100 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <CoastalLogo palette={settings.logoPalette} logoUrl={settings.logoUrl} size={40} />
+                <div className="min-w-0">
+                  <h3 className="text-base font-bold text-[#05384C] truncate">{settings.cafeName}</h3>
+                  <div className="text-xs text-slate-500 truncate">
                     {t.tabAnalytics} · {reportBounds.label}
                   </div>
                 </div>
               </div>
-              <div className="text-end text-xs text-slate-600 font-mono-tabular space-y-1">
-                <div>
+              <div className="text-start sm:text-end text-xs text-slate-600 space-y-1">
+                <div dir="ltr" className="font-mono-tabular whitespace-nowrap inline-block">
                   1 USD = {settings.rateEgpPerUsd} EGP · 1 EUR ={' '}
                   {Number(
                     ((settings.rateEgpPerUsd || 50) / (settings.rateEurPerUsd || 0.925926)).toFixed(2)
                   )}{' '}
                   EGP
                 </div>
-                <div>
-                  {reportCurrencyMode === 'egp' ? t.convertAllToEgp : t.keepOriginalCurrencies} ·{' '}
-                  {new Date().toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-US')}
+                <div className="text-[11px] text-slate-500 flex flex-wrap items-center sm:justify-end gap-1.5">
+                  <span>{reportCurrencyMode === 'egp' ? t.convertAllToEgp : t.keepOriginalCurrencies}</span>
+                  <span>·</span>
+                  <span dir="ltr" className="whitespace-nowrap">
+                    {new Date().toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-US')}
+                  </span>
                 </div>
-                <div className="inline-block px-2 py-0.5 rounded-md bg-sky-50 border border-sky-200 text-[#0B4F6C] font-semibold">
+                <div className="inline-block px-2 py-0.5 rounded-md bg-sky-50 border border-sky-200 text-[#0B4F6C] font-semibold text-[11px]">
                   {lang === 'ar'
                     ? autoOrientationInfo.orientation === 'landscape'
-                      ? 'صفحة بالعرض تلقائياً (Landscape)'
-                      : 'صفحة بالطول تلقائياً (Portrait)'
+                      ? 'صفحة بالعرض (Landscape)'
+                      : 'صفحة بالطول (Portrait)'
                     : autoOrientationInfo.orientation === 'landscape'
                       ? 'Auto Landscape'
                       : 'Auto Portrait'}
@@ -4967,101 +5071,108 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           qrNetworkTarget === 'lan' && lanQrOrigin
             ? `${lanQrOrigin.replace(/\/+$/, '')}/`
             : qrUrl;
+        const isQrLogoDataUrl = (settingsDraft.qrLogoUrl || '').trim().startsWith('data:');
 
         return (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-5 bg-white border border-sky-100 rounded-2xl p-6 space-y-5">
-            <div>
-              <h3 className="text-base font-bold text-[#06283D]">{t.qrStudioTitle}</h3>
-              <p className="text-xs text-slate-500 mt-1">{t.qrStudioSub}</p>
-            </div>
-
-            {/* Public Online QR vs Local Wi-Fi LAN QR Selector */}
-            <div className="grid grid-cols-2 gap-2 p-1.5 rounded-xl bg-[#F4FAFC] border border-sky-100">
-              <button
-                type="button"
-                onClick={() => setQrNetworkTarget('public')}
-                className={`min-h-[38px] px-2.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                  qrNetworkTarget === 'public'
-                    ? 'bg-[#0B4F6C] text-white shadow-xs'
-                    : 'text-[#06283D] hover:bg-white'
-                }`}
-              >
-                <Cloud className="w-3.5 h-3.5 shrink-0" />
-                <span>{lang === 'ar' ? 'الباركود الموحد (إنترنت)' : 'Public Cloud QR'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setQrNetworkTarget('lan')}
-                className={`min-h-[38px] px-2.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                  qrNetworkTarget === 'lan'
-                    ? 'bg-emerald-600 text-white shadow-xs'
-                    : 'text-[#06283D] hover:bg-white'
-                }`}
-              >
-                <Server className="w-3.5 h-3.5 shrink-0" />
-                <span>{lang === 'ar' ? 'باركود الشبكة الداخلية (بدون نت)' : 'Offline LAN Wi-Fi QR'}</span>
-              </button>
+        <div className="max-w-3xl mx-auto space-y-4">
+          {/* Primary Clean QR Card */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-base font-extrabold text-[#05384C]">{t.qrStudioTitle}</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {lang === 'ar'
+                    ? 'باركود موحد جاهز للطباعة والمشاركة مباشرة'
+                    : 'Print-ready unified QR code for tables & guests'}
+                </p>
+              </div>
+              <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setQrNetworkTarget('public')}
+                  className={`min-h-[34px] px-3 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap ${
+                    qrNetworkTarget === 'public'
+                      ? 'bg-[#05384C] text-[#F7D774]'
+                      : 'text-slate-600 hover:bg-white'
+                  }`}
+                >
+                  <Cloud className="w-3.5 h-3.5" />
+                  <span>{lang === 'ar' ? 'إنترنت' : 'Cloud'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setQrNetworkTarget('lan')}
+                  className={`min-h-[34px] px-3 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap ${
+                    qrNetworkTarget === 'lan'
+                      ? 'bg-emerald-600 text-white'
+                      : 'text-slate-600 hover:bg-white'
+                  }`}
+                >
+                  <Server className="w-3.5 h-3.5" />
+                  <span>{lang === 'ar' ? 'شبكة محلية' : 'LAN'}</span>
+                </button>
+              </div>
             </div>
 
             {qrNetworkTarget === 'lan' && !lanQrOrigin && (
               <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900">
                 {lang === 'ar'
-                  ? 'لم يتم تحديد عنوان خادم الشبكة الداخلية بعد. انتقل إلى الإعدادات > وضع العمل بدون إنترنت والشبكة الداخلية وأدخل عنوان جهاز الكاشير (مثل http://192.168.1.50:3000).'
-                  : 'No LAN Hub URL detected yet. Configure your Cashier PC LAN Hub address in Settings (e.g. http://192.168.1.50:3000).'}
+                  ? 'لم يتم تحديد عنوان خادم الشبكة الداخلية بعد. أضفه من الإعدادات (مثال: http://192.168.1.50:3000).'
+                  : 'No LAN Hub URL detected yet. Configure it in Settings (e.g. http://192.168.1.50:3000).'}
               </div>
             )}
 
             {/* Print-ready Single Unified QR Card */}
             <div
               id="qr-card-print-area"
-              className="p-6 rounded-3xl border border-sky-200 text-center text-white space-y-4"
+              className="max-w-sm mx-auto p-5 rounded-3xl border border-slate-200 text-center text-white"
               style={{
                 background: `linear-gradient(180deg, ${activeTheme.primaryHex} 0%, ${activeTheme.primaryDarkHex} 100%)`,
               }}
             >
-              <div className="bg-white rounded-2xl p-6 text-[#06283D] space-y-3">
+              <div className="bg-white rounded-2xl p-5 text-[#06283D] space-y-3">
                 <div className="flex justify-center">
                   <CoastalLogo
                     palette={settingsDraft.logoPalette}
                     logoUrl={settingsDraft.qrLogoUrl || settingsDraft.logoUrl}
-                    size={56}
+                    size={52}
                   />
                 </div>
-                <div className="text-base font-bold" style={{ color: activeTheme.primaryHex }}>
+                <div className="text-base font-extrabold" style={{ color: activeTheme.primaryHex }}>
                   {settingsDraft.qrTitle?.trim() || settingsDraft.cafeName}
                 </div>
-                <div className="text-xs text-slate-600">
+                <div className="text-xs text-slate-500">
                   {settingsDraft.qrSubtitle?.trim() ||
                     (qrNetworkTarget === 'lan'
                       ? lang === 'ar'
-                        ? 'منيو الشبكة الداخلية (Wi-Fi المقهى بدون إنترنت)'
-                        : 'Local Wi-Fi Menu (No Internet Needed)'
+                        ? 'منيو الشبكة الداخلية (بدون إنترنت)'
+                        : 'Local Wi-Fi Menu'
                       : `${t.singleQrLabel} · ${t.noLoginBadge}`)}
                 </div>
-                <div className="flex justify-center py-2">
-                  <QRCodeSVG value={activeQrUrl} size={185} fgColor={activeTheme.primaryHex} />
+                <div className="flex justify-center py-1">
+                  <QRCodeSVG value={activeQrUrl} size={190} fgColor={activeTheme.primaryHex} />
                 </div>
                 <div ref={qrCanvasWrapperRef} className="hidden">
                   <QRCodeCanvas value={activeQrUrl} size={300} fgColor={activeTheme.primaryHex} />
                 </div>
-                <div className="text-xs font-extrabold uppercase tracking-wide" style={{ color: activeTheme.accentHex }}>
+                <div className="text-[11px] font-extrabold uppercase tracking-wide" style={{ color: activeTheme.accentHex }}>
                   {settingsDraft.qrHeadline?.trim() || t.qrDefaultHeadline}
                 </div>
-                <div className="text-[11px] font-mono-tabular text-slate-600 break-all" dir="ltr">
+                <div className="text-[11px] font-mono-tabular text-slate-500 break-all" dir="ltr">
                   {qrNetworkTarget === 'lan' ? activeQrUrl : settingsDraft.qrFooterText?.trim() || activeQrUrl}
                 </div>
               </div>
             </div>
 
-            <div className="flex items-center gap-3">
+            {/* Clean Action Buttons */}
+            <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
                 onClick={handleDownloadQrCard}
-                className="flex-1 min-h-[44px] rounded-xl bg-[#0B4F6C] text-white text-xs sm:text-sm font-medium flex items-center justify-center gap-2 hover:bg-[#06283D] cursor-pointer"
+                className="min-h-[44px] rounded-xl bg-[#05384C] text-[#F7D774] text-xs sm:text-sm font-bold flex items-center justify-center gap-2 hover:brightness-110 cursor-pointer"
               >
                 <Download className="w-4 h-4" />
-                <span>{t.downloadQrPng}</span>
+                <span>{lang === 'ar' ? 'تحميل البطاقة' : 'Download PNG'}</span>
               </button>
               <button
                 type="button"
@@ -5069,34 +5180,19 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   document.body.dataset.printTarget = 'qr';
                   window.print();
                 }}
-                className="min-h-[44px] px-4 rounded-xl border border-sky-200 text-[#0B4F6C] text-xs sm:text-sm font-medium flex items-center gap-2 hover:bg-sky-50 cursor-pointer"
+                className="min-h-[44px] rounded-xl border border-slate-300 bg-white text-[#05384C] text-xs sm:text-sm font-bold flex items-center justify-center gap-2 hover:bg-sky-50 cursor-pointer"
               >
                 <Printer className="w-4 h-4" />
-                <span>{t.printQrCard}</span>
+                <span>{lang === 'ar' ? 'طباعة' : 'Print'}</span>
               </button>
             </div>
 
-            {/* Direct Customer QR Menu Link (Instant Mobile Web Page) */}
-            <div className="p-4 rounded-2xl bg-emerald-50/75 border border-emerald-200 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <div className="text-xs font-extrabold text-emerald-950 flex items-center gap-1.5">
-                  <Share2 className="w-4 h-4 text-emerald-700" />
-                  <span>
-                    {lang === 'ar'
-                      ? 'رابط منيو العملاء المباشر (صفحة ويب فورية عبر QR)'
-                      : 'Public Customer Menu URL (Instant QR Web Page)'}
-                  </span>
-                </div>
-              </div>
-              <p className="text-[11px] text-emerald-900 leading-relaxed">
-                {lang === 'ar'
-                  ? 'افتح أو انسخ أو اطبع باركود هذا الرابط للطاولات: يفتح المنيو مباشرة في متصفح العميل بسرعة فائقة دون تثبيت أي تطبيق ودون تسجيل دخول.'
-                  : 'Copy or print this table QR link: opens the customer menu instantly in the browser at "/" with no app install and no login required.'}
-              </p>
+            {/* Direct Link Copy & Share Strip */}
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
               <div className="flex items-center gap-2">
                 <code
                   dir="ltr"
-                  className="flex-1 text-left px-2.5 py-2 rounded-lg bg-[#06283D] text-sky-100 font-mono-tabular text-[11px] truncate"
+                  className="flex-1 text-left px-3 py-2 rounded-lg bg-[#05384C] text-sky-100 font-mono-tabular text-[11px] truncate"
                 >
                   {activeQrUrl}
                 </code>
@@ -5109,99 +5205,233 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       setTimeout(() => setCopiedUrl(false), 2000);
                     }
                   }}
-                  className="min-h-[34px] px-3 rounded-lg bg-[#0B4F6C] text-white text-[11px] font-bold flex items-center gap-1 hover:bg-[#06283D] cursor-pointer shrink-0"
+                  className="min-h-[36px] px-3 rounded-lg bg-white border border-slate-300 text-[#05384C] text-xs font-bold flex items-center gap-1 hover:bg-sky-50 cursor-pointer shrink-0"
                 >
-                  {copiedUrl ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>{copiedUrl ? (lang === 'ar' ? 'تم النسخ' : 'Copied') : (lang === 'ar' ? 'نسخ الرابط' : 'Copy')}</span>
+                  {copiedUrl ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedUrl ? (lang === 'ar' ? 'تم' : 'Copied') : (lang === 'ar' ? 'نسخ' : 'Copy')}</span>
                 </button>
               </div>
-              <div className="flex flex-wrap gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 <a
                   href={`https://wa.me/?text=${encodeURIComponent(
                     lang === 'ar'
-                      ? `مرحباً بكم في ${settingsDraft.cafeName} 🍹\nتصفح المنيو واطلب أوردرك مباشرة:\n${activeQrUrl}`
-                      : `Welcome to ${settingsDraft.cafeName} 🍹\nBrowse our menu & order instantly:\n${activeQrUrl}`
+                      ? `مرحباً بكم في ${settingsDraft.cafeName}\nتصفح المنيو واطلب مباشرة:\n${activeQrUrl}`
+                      : `Welcome to ${settingsDraft.cafeName}\nBrowse our menu & order:\n${activeQrUrl}`
                   )}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex-1 min-h-[36px] px-3 rounded-xl bg-emerald-600 text-white text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-emerald-700"
+                  className="min-h-[38px] px-3 rounded-xl bg-emerald-600 text-white text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-emerald-700"
                 >
                   <Share2 className="w-3.5 h-3.5" />
-                  <span>{lang === 'ar' ? 'مشاركة عبر واتساب' : 'Share on WhatsApp'}</span>
+                  <span>{lang === 'ar' ? 'واتساب' : 'WhatsApp'}</span>
                 </a>
                 <a
                   href={ANDROID_APK_RELEASES_URL}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="min-h-[36px] px-3 rounded-xl border border-emerald-300 bg-white text-emerald-900 text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-emerald-50"
+                  className="min-h-[38px] px-3 rounded-xl border border-slate-200 bg-white text-[#05384C] text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-sky-50"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  <span>{lang === 'ar' ? 'رابط ملف APK' : 'APK Download'}</span>
+                  <span>{lang === 'ar' ? 'تحميل APK' : 'APK Link'}</span>
                 </a>
               </div>
             </div>
+          </div>
 
-            {/* Pre-Printed Table QR Linking & GitHub Pages Bridge */}
-            <div className="p-4 rounded-2xl bg-[#F4FAFC] border border-sky-200 space-y-3">
-              <div className="flex items-center gap-3.5">
-                <img
-                  src={resolveAssetUrl(ORIGINAL_QR_IMAGE_PATH)}
-                  alt="Original Customer Menu QR"
-                  referrerPolicy="no-referrer"
-                  className="w-20 h-20 rounded-xl object-cover border border-sky-200 shrink-0"
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="text-xs font-extrabold text-[#06283D]">
-                    {lang === 'ar'
-                      ? 'ربط الباركود المطبوع على الترابيزات (FRESHLY-MENU-)'
-                      : 'Pre-Printed Table QR Link (FRESHLY-MENU-)'}
-                  </div>
-                  <div className="text-[11px] font-mono-tabular text-[#0284C7] break-all mt-0.5" dir="ltr">
-                    {ORIGINAL_QR_URL}
-                  </div>
-                  <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
-                    {lang === 'ar'
-                      ? `جميع الأقسام (${categories.length}) والأصناف (${items.length}) بالأسعار المحدثة والطلبات المباشرة مرتبطة بقاعدة البيانات بدون تسجيل دخول للعميل.`
-                      : `All ${categories.length} sections and ${items.length} items with live prices & instant kitchen orders (no customer login required).`}
-                  </p>
-                </div>
+          {/* Collapsible Section 1: Customize QR Card */}
+          <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowQrCustomize((prev) => !prev)}
+              className="w-full px-4 py-3.5 flex items-center justify-between gap-2 text-start hover:bg-slate-50 cursor-pointer"
+            >
+              <div className="flex items-center gap-2 text-sm font-bold text-[#05384C]">
+                <Edit3 className="w-4 h-4 text-[#0284C7]" />
+                <span>{lang === 'ar' ? 'تخصيص بطاقة QR واللوجو' : 'Customize QR Card & Logo'}</span>
               </div>
-
-              <div className="pt-2 border-t border-sky-200/80 space-y-2.5">
-                <p className="text-[11px] text-slate-700 leading-relaxed">
-                  {lang === 'ar'
-                    ? 'لتشغيل هذا المنيو فور مسح الكود المطبوع: إما انشر هذا المشروع على مستودع FRESHLY-MENU- مباشرة (سيُبنى تلقائياً عبر GitHub Pages)، أو حمّل ملف الجسر index.html أدناه وضعه داخل مستودع FRESHLY-MENU- ليحوّل العملاء تلقائياً لرابط GitHub Pages الخاص بالمنيو الحالي.'
-                    : 'To open this exact menu from the pre-printed table QR: deploy this project to osama14492/FRESHLY-MENU-, OR download the 1-file index.html bridge below and upload it to FRESHLY-MENU-.'}
-                </p>
-
-                <div>
-                  <label className="block text-[11px] font-semibold text-[#06283D] mb-1">
-                    {lang === 'ar'
-                      ? 'رابط المنيو المستضاف (GitHub Pages أو رابط التطبيق العام)'
-                      : 'Target Hosted Menu URL (GitHub Pages)'}
-                  </label>
-                  <input
-                    type="url"
-                    dir="ltr"
-                    value={bridgeTargetUrl}
-                    onChange={(e) => setBridgeTargetUrl(e.target.value)}
-                    placeholder="https://osama14492.github.io/Freshly-App-AI-Studio-/"
-                    className="w-full min-h-[38px] px-3 rounded-xl border border-sky-200 bg-white text-xs font-mono-tabular text-[#06283D]"
+              <ChevronRight className={`w-4 h-4 text-slate-400 transition-transform ${showQrCustomize ? 'rotate-90' : ''}`} />
+            </button>
+            {showQrCustomize && (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setSavingSettings(true);
+                  try {
+                    await onSaveSettings(settingsDraft);
+                    setSettingsSavedMsg(true);
+                    setTimeout(() => setSettingsSavedMsg(false), 3000);
+                  } finally {
+                    setSavingSettings(false);
+                  }
+                }}
+                className="px-4 pb-4 pt-2 border-t border-slate-100 space-y-4"
+              >
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center gap-3">
+                  <CoastalLogo
+                    palette={settingsDraft.logoPalette}
+                    logoUrl={settingsDraft.qrLogoUrl || settingsDraft.logoUrl}
+                    size={46}
                   />
-                  <div className="flex flex-wrap gap-1.5 mt-1.5">
-                    {['Freshly-App-AI-Studio-', 'Freshly-new-app', 'FRESHLY-MENU-'].map((repo) => (
-                      <button
-                        key={repo}
-                        type="button"
-                        onClick={() => setBridgeTargetUrl(`https://osama14492.github.io/${repo}/`)}
-                        className="px-2 py-1 rounded-lg bg-white border border-sky-200 text-[10px] font-mono-tabular text-[#0B4F6C] hover:bg-sky-50 cursor-pointer"
-                      >
-                        {repo}
-                      </button>
-                    ))}
+                  <div className="flex-1 min-w-0 space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-lg bg-[#05384C] text-white text-xs font-semibold cursor-pointer hover:brightness-110">
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>{t.qrLogoUploadLabel}</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            if (!file) return;
+                            const dataUrl = await compressImageFileToDataUrl(file);
+                            setSettingsDraft({ ...settingsDraft, qrLogoUrl: dataUrl });
+                          }}
+                        />
+                      </label>
+                      {settingsDraft.qrLogoUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setSettingsDraft({ ...settingsDraft, qrLogoUrl: '' })}
+                          className="inline-flex items-center gap-1 min-h-[34px] px-2.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>{t.resetDefaultLogo}</span>
+                        </button>
+                      )}
+                    </div>
+                    {isQrLogoDataUrl ? (
+                      <div className="text-[11px] font-semibold text-emerald-700">
+                        {lang === 'ar' ? 'تم رفع لوجو مخصص للبطاقة.' : 'Custom uploaded logo active.'}
+                      </div>
+                    ) : (
+                      <input
+                        type="text"
+                        dir="ltr"
+                        placeholder={lang === 'ar' ? 'رابط صورة اللوجو (اختياري)' : 'Logo image URL (optional)'}
+                        value={settingsDraft.qrLogoUrl || ''}
+                        onChange={(e) => setSettingsDraft({ ...settingsDraft, qrLogoUrl: e.target.value })}
+                        className="w-full min-h-[36px] px-3 rounded-lg border border-slate-200 bg-white text-xs"
+                      />
+                    )}
                   </div>
                 </div>
 
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-600 block mb-1">{t.qrTitleLabel}</label>
+                    <input
+                      type="text"
+                      maxLength={80}
+                      placeholder={settingsDraft.cafeName}
+                      value={settingsDraft.qrTitle || ''}
+                      onChange={(e) => setSettingsDraft({ ...settingsDraft, qrTitle: e.target.value })}
+                      className="w-full min-h-[40px] px-3 rounded-xl border border-slate-200 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-600 block mb-1">{t.qrSubtitleLabel}</label>
+                    <input
+                      type="text"
+                      maxLength={160}
+                      placeholder={`${t.singleQrLabel} · ${t.noLoginBadge}`}
+                      value={settingsDraft.qrSubtitle || ''}
+                      onChange={(e) => setSettingsDraft({ ...settingsDraft, qrSubtitle: e.target.value })}
+                      className="w-full min-h-[40px] px-3 rounded-xl border border-slate-200 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-600 block mb-1">{t.qrHeadlineLabel}</label>
+                    <input
+                      type="text"
+                      maxLength={100}
+                      placeholder={t.qrDefaultHeadline}
+                      value={settingsDraft.qrHeadline || ''}
+                      onChange={(e) => setSettingsDraft({ ...settingsDraft, qrHeadline: e.target.value })}
+                      className="w-full min-h-[40px] px-3 rounded-xl border border-slate-200 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-600 block mb-1">{t.qrFooterLabel}</label>
+                    <input
+                      type="text"
+                      maxLength={160}
+                      placeholder={t.qrDefaultFooter}
+                      value={settingsDraft.qrFooterText || ''}
+                      onChange={(e) => setSettingsDraft({ ...settingsDraft, qrFooterText: e.target.value })}
+                      className="w-full min-h-[40px] px-3 rounded-xl border border-slate-200 text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <button
+                    type="submit"
+                    disabled={savingSettings}
+                    className="min-h-[40px] px-5 rounded-xl bg-[#05384C] text-[#F7D774] text-xs font-bold hover:brightness-110 cursor-pointer flex items-center gap-2"
+                  >
+                    <Save className="w-4 h-4" />
+                    <span>{t.saveQrSettings}</span>
+                  </button>
+                  {settingsSavedMsg && (
+                    <span className="text-xs font-semibold text-emerald-700 flex items-center gap-1">
+                      <CheckCircle2 className="w-4 h-4" /> {t.saveChanges}
+                    </span>
+                  )}
+                </div>
+              </form>
+            )}
+          </div>
+
+          {/* Collapsible Section 2: Pre-Printed Table QR Bridge (Advanced) */}
+          <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowQrBridge((prev) => !prev)}
+              className="w-full px-4 py-3.5 flex items-center justify-between gap-2 text-start hover:bg-slate-50 cursor-pointer"
+            >
+              <div className="flex items-center gap-2 text-sm font-bold text-[#05384C]">
+                <ExternalLink className="w-4 h-4 text-[#0284C7]" />
+                <span>{lang === 'ar' ? 'إعدادات متقدمة: ربط الكود المطبوع' : 'Advanced: Pre-Printed QR Bridge'}</span>
+              </div>
+              <ChevronRight className={`w-4 h-4 text-slate-400 transition-transform ${showQrBridge ? 'rotate-90' : ''}`} />
+            </button>
+            {showQrBridge && (
+              <div className="px-4 pb-4 pt-3 border-t border-slate-100 space-y-3">
+                <div className="flex items-center gap-3">
+                  <img
+                    src={resolveAssetUrl(ORIGINAL_QR_IMAGE_PATH)}
+                    alt="Original Customer Menu QR"
+                    referrerPolicy="no-referrer"
+                    className="w-16 h-16 rounded-xl object-cover border border-slate-200 shrink-0"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-bold text-[#05384C]">FRESHLY-MENU-</div>
+                    <div className="text-[11px] font-mono-tabular text-[#0284C7] break-all" dir="ltr">
+                      {ORIGINAL_QR_URL}
+                    </div>
+                  </div>
+                </div>
+                <input
+                  type="url"
+                  dir="ltr"
+                  value={bridgeTargetUrl}
+                  onChange={(e) => setBridgeTargetUrl(e.target.value)}
+                  placeholder="https://osama14492.github.io/Freshly-App-AI-Studio-/"
+                  className="w-full min-h-[38px] px-3 rounded-xl border border-slate-200 bg-slate-50 text-xs font-mono-tabular text-[#06283D]"
+                />
+                <div className="flex flex-wrap gap-1.5">
+                  {['Freshly-App-AI-Studio-', 'Freshly-new-app', 'FRESHLY-MENU-'].map((repo) => (
+                    <button
+                      key={repo}
+                      type="button"
+                      onClick={() => setBridgeTargetUrl(`https://osama14492.github.io/${repo}/`)}
+                      className="px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-[10px] font-mono-tabular text-[#0B4F6C] hover:bg-sky-50 cursor-pointer"
+                    >
+                      {repo}
+                    </button>
+                  ))}
+                </div>
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
@@ -5218,7 +5448,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     className="flex-1 min-h-[38px] px-3 rounded-xl bg-[#0B4F6C] text-white text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-[#06283D] cursor-pointer"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    <span>{lang === 'ar' ? 'تحميل ملف index.html للجسر' : 'Download index.html Bridge'}</span>
+                    <span>{lang === 'ar' ? 'تحميل index.html' : 'Download Bridge'}</span>
                   </button>
                   <button
                     type="button"
@@ -5229,180 +5459,67 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         setTimeout(() => setCopiedBridgeHtml(false), 2500);
                       }
                     }}
-                    className="min-h-[38px] px-3 rounded-xl border border-sky-200 bg-white text-[#0B4F6C] text-xs font-semibold flex items-center gap-1.5 hover:bg-sky-50 cursor-pointer"
+                    className="min-h-[38px] px-3 rounded-xl border border-slate-200 bg-white text-[#0B4F6C] text-xs font-semibold flex items-center gap-1.5 hover:bg-sky-50 cursor-pointer"
                   >
                     {copiedBridgeHtml ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                    <span>{copiedBridgeHtml ? (lang === 'ar' ? 'تم النسخ' : 'Copied') : (lang === 'ar' ? 'نسخ الكود' : 'Copy HTML')}</span>
+                    <span>{copiedBridgeHtml ? (lang === 'ar' ? 'تم' : 'Copied') : (lang === 'ar' ? 'نسخ' : 'Copy')}</span>
                   </button>
                   <a
                     href={ORIGINAL_QR_URL}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="min-h-[38px] px-3 rounded-xl border border-sky-200 bg-white text-[#0284C7] text-xs font-semibold flex items-center gap-1.5 hover:bg-sky-50"
+                    className="min-h-[38px] px-3 rounded-xl border border-slate-200 bg-white text-[#0284C7] text-xs font-semibold flex items-center gap-1.5 hover:bg-sky-50"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
-                    <span>{lang === 'ar' ? 'فتح رابط الكود' : 'Test QR URL'}</span>
+                    <span>{lang === 'ar' ? 'فتح' : 'Open'}</span>
                   </a>
                 </div>
               </div>
-            </div>
+            )}
           </div>
 
-          {/* Right Column: Full QR Card Customizer + Complete QR Menu Preview */}
-          <div className="lg:col-span-7 space-y-6">
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                setSavingSettings(true);
-                try {
-                  await onSaveSettings(settingsDraft);
-                  setSettingsSavedMsg(true);
-                  setTimeout(() => setSettingsSavedMsg(false), 3000);
-                } finally {
-                  setSavingSettings(false);
-                }
-              }}
-              className="bg-white border border-sky-100 rounded-2xl p-6 space-y-4"
+          {/* Collapsible Section 3: Clean Live Menu Price List (Fixed RTL/LTR Bidi) */}
+          <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowQrMenuPrices((prev) => !prev)}
+              className="w-full px-4 py-3.5 flex items-center justify-between gap-2 text-start hover:bg-slate-50 cursor-pointer"
             >
-              <h4 className="text-sm font-bold text-[#06283D] flex items-center gap-2">
-                <QrCode className="w-4 h-4 text-[#0284C7]" />
-                <span>{t.qrCustomizeTitle}</span>
-              </h4>
-
-              {/* QR Logo Upload */}
-              <div className="p-3.5 rounded-2xl bg-[#F4FAFC] border border-sky-100 flex flex-col sm:flex-row items-center gap-4">
-                <CoastalLogo
-                  palette={settingsDraft.logoPalette}
-                  logoUrl={settingsDraft.qrLogoUrl || settingsDraft.logoUrl}
-                  size={52}
-                />
-                <div className="flex-1 w-full space-y-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <label className="inline-flex items-center gap-2 min-h-[36px] px-3.5 rounded-xl bg-[#0284C7] text-white text-xs font-semibold cursor-pointer hover:bg-[#0369A1]">
-                      <Upload className="w-3.5 h-3.5" />
-                      <span>{t.qrLogoUploadLabel}</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={async (e) => {
-                          const file = e.target.files?.[0];
-                          if (!file) return;
-                          const dataUrl = await compressImageFileToDataUrl(file);
-                          setSettingsDraft({ ...settingsDraft, qrLogoUrl: dataUrl });
-                        }}
-                      />
-                    </label>
-                    {settingsDraft.qrLogoUrl && (
-                      <button
-                        type="button"
-                        onClick={() => setSettingsDraft({ ...settingsDraft, qrLogoUrl: '' })}
-                        className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        <span>{t.resetDefaultLogo}</span>
-                      </button>
-                    )}
-                  </div>
-                  <input
-                    type="text"
-                    placeholder="QR Logo Image URL (optional)..."
-                    value={settingsDraft.qrLogoUrl || ''}
-                    onChange={(e) => setSettingsDraft({ ...settingsDraft, qrLogoUrl: e.target.value })}
-                    className="w-full min-h-[36px] px-3 rounded-lg border border-sky-200 bg-white text-xs"
-                  />
-                </div>
+              <div className="flex items-center gap-2 text-sm font-bold text-[#05384C]">
+                <Layers className="w-4 h-4 text-[#0284C7]" />
+                <span>
+                  {lang === 'ar'
+                    ? `قائمة المنيو والأسعار (${items.length})`
+                    : `Menu & Prices (${items.length})`}
+                </span>
               </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="text-[11px] font-semibold text-slate-600 block mb-1">{t.qrTitleLabel}</label>
-                  <input
-                    type="text"
-                    maxLength={80}
-                    placeholder={settingsDraft.cafeName}
-                    value={settingsDraft.qrTitle || ''}
-                    onChange={(e) => setSettingsDraft({ ...settingsDraft, qrTitle: e.target.value })}
-                    className="w-full min-h-[40px] px-3 rounded-xl border border-sky-200 text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="text-[11px] font-semibold text-slate-600 block mb-1">{t.qrSubtitleLabel}</label>
-                  <input
-                    type="text"
-                    maxLength={160}
-                    placeholder={`${t.singleQrLabel} · ${t.noLoginBadge}`}
-                    value={settingsDraft.qrSubtitle || ''}
-                    onChange={(e) => setSettingsDraft({ ...settingsDraft, qrSubtitle: e.target.value })}
-                    className="w-full min-h-[40px] px-3 rounded-xl border border-sky-200 text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="text-[11px] font-semibold text-slate-600 block mb-1">{t.qrHeadlineLabel}</label>
-                  <input
-                    type="text"
-                    maxLength={100}
-                    placeholder={t.qrDefaultHeadline}
-                    value={settingsDraft.qrHeadline || ''}
-                    onChange={(e) => setSettingsDraft({ ...settingsDraft, qrHeadline: e.target.value })}
-                    className="w-full min-h-[40px] px-3 rounded-xl border border-sky-200 text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="text-[11px] font-semibold text-slate-600 block mb-1">{t.qrFooterLabel}</label>
-                  <input
-                    type="text"
-                    maxLength={160}
-                    placeholder={t.qrDefaultFooter}
-                    value={settingsDraft.qrFooterText || ''}
-                    onChange={(e) => setSettingsDraft({ ...settingsDraft, qrFooterText: e.target.value })}
-                    className="w-full min-h-[40px] px-3 rounded-xl border border-sky-200 text-xs"
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-center gap-3">
-                <button
-                  type="submit"
-                  disabled={savingSettings}
-                  className="min-h-[42px] px-5 rounded-xl bg-[#0B4F6C] text-white text-xs sm:text-sm font-semibold hover:bg-[#06283D] cursor-pointer flex items-center gap-2"
-                >
-                  <Save className="w-4 h-4" />
-                  <span>{t.saveQrSettings}</span>
-                </button>
-                {settingsSavedMsg && (
-                  <span className="text-xs font-semibold text-emerald-700 flex items-center gap-1">
-                    <CheckCircle2 className="w-4 h-4" /> {t.saveChanges}
-                  </span>
-                )}
-              </div>
-            </form>
-
-            <div className="bg-white border border-sky-100 rounded-2xl p-6 space-y-4">
-              <div className="flex items-center justify-between border-b border-sky-100 pb-3">
-                <h4 className="text-sm font-bold text-[#06283D]">
-                  Live QR Menu Sections & Pricing ({currency})
-                </h4>
-                <span className="text-xs text-slate-500">{items.length} Items</span>
-              </div>
-              <div className="space-y-5 max-h-[360px] overflow-y-auto pe-1">
+              <ChevronRight className={`w-4 h-4 text-slate-400 transition-transform ${showQrMenuPrices ? 'rotate-90' : ''}`} />
+            </button>
+            {showQrMenuPrices && (
+              <div className="px-4 pb-4 pt-3 border-t border-slate-100 space-y-4 max-h-[420px] overflow-y-auto">
                 {categories.map((cat) => {
                   const catItems = items.filter((it) => it.categoryId === cat.id);
+                  if (catItems.length === 0) return null;
                   return (
-                    <div key={cat.id} className="space-y-2">
-                      <div className="text-xs font-bold text-[#0284C7] uppercase tracking-wider">
+                    <div key={cat.id} className="space-y-1.5">
+                      <div className="text-xs font-extrabold text-[#05384C] bg-sky-50 border border-sky-100 px-3 py-1.5 rounded-lg">
                         {getCategoryName(cat, lang)}
                       </div>
-                      <div className="divide-y divide-sky-50 border border-sky-100 rounded-xl">
+                      <div className="divide-y divide-slate-100 border border-slate-100 rounded-xl overflow-hidden">
                         {catItems.map((it) => (
                           <div
                             key={it.id}
-                            className="p-3 flex items-center justify-between gap-3 text-xs sm:text-sm"
+                            className="px-3 py-2.5 flex items-center justify-between gap-3 text-xs"
                           >
-                            <div className="font-medium text-[#06283D]">{getItemName(it, lang)}</div>
-                            <div className="font-mono-tabular text-[#0B4F6C] shrink-0">
-                              {it.priceEgp} EGP · €{it.priceEur.toFixed(2)} · ${it.priceUsd.toFixed(2)}
-                            </div>
+                            <span className="font-semibold text-[#06283D] truncate">
+                              {getItemName(it, lang)}
+                            </span>
+                            <span
+                              dir="ltr"
+                              className="font-mono-tabular font-bold text-[#05384C] whitespace-nowrap shrink-0"
+                            >
+                              {it.priceEgp} EGP · €{it.priceEur.toFixed(0)} · ${it.priceUsd.toFixed(0)}
+                            </span>
                           </div>
                         ))}
                       </div>
@@ -5410,7 +5527,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   );
                 })}
               </div>
-            </div>
+            )}
           </div>
         </div>
         );
@@ -5834,7 +5951,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   </div>
 
                   {draftPromoImages.length > 0 ? (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2.5">
                       {draftPromoImages.map((imgUrl, idx) => (
                         <div
                           key={`admin_promo_img_${idx}`}
@@ -6854,71 +6971,85 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
       {/* TAB 7: CLOUD BACKUPS */}
       {activeTab === 'backups' && effectivePerms.backups && (
-        <div className="space-y-5">
-          <div className="bg-white border border-sky-100 rounded-2xl p-6 flex flex-wrap items-center gap-3">
+        <div className="space-y-4">
+          <div className="bg-white border border-sky-100 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center gap-2.5">
             <input
               type="text"
               value={backupLabel}
               onChange={(e) => setBackupLabel(e.target.value)}
-              placeholder="Backup Snapshot Label (e.g. Pre-Weekend Menu)"
-              className="flex-1 min-w-[220px] min-h-[44px] px-3.5 rounded-xl border border-sky-200 text-sm"
+              placeholder={lang === 'ar' ? 'اسم النسخة الاحتياطية (اختياري)' : 'Snapshot label (optional)'}
+              className="flex-1 min-h-[42px] px-3.5 rounded-xl border border-sky-200 text-sm"
             />
-            <button
-              disabled={busyBackup}
-              onClick={async () => {
-                setBusyBackup(true);
-                try {
-                  await onCreateBackup(
-                    backupLabel.trim() || `Cloud Snapshot ${new Date().toLocaleDateString()}`
-                  );
-                  setBackupLabel('');
-                } finally {
-                  setBusyBackup(false);
-                }
-              }}
-              className="min-h-[44px] px-5 rounded-xl bg-[#0B4F6C] text-white text-xs sm:text-sm font-medium flex items-center gap-2 hover:bg-[#06283D] cursor-pointer"
-            >
-              <Cloud className="w-4 h-4" />
-              <span>{t.createBackup}</span>
-            </button>
-            <button
-              onClick={() => {
-                const payload = { settings, categories, items, inventory, deals, exportedAt: new Date().toISOString() };
-                const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = `freshly_backup_${Date.now()}.json`;
-                a.click();
-                URL.revokeObjectURL(url);
-              }}
-              className="min-h-[44px] px-4 rounded-xl border border-sky-200 text-[#0B4F6C] text-xs sm:text-sm font-medium flex items-center gap-2 hover:bg-sky-50 cursor-pointer"
-            >
-              <Download className="w-4 h-4" />
-              <span>{t.downloadJson}</span>
-            </button>
+            <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
+              <button
+                disabled={busyBackup}
+                onClick={async () => {
+                  setBusyBackup(true);
+                  try {
+                    await onCreateBackup(
+                      backupLabel.trim() || `Cloud Snapshot ${new Date().toLocaleDateString()}`
+                    );
+                    setBackupLabel('');
+                  } finally {
+                    setBusyBackup(false);
+                  }
+                }}
+                className="min-h-[42px] px-4 rounded-xl bg-[#05384C] text-white text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-[#0B4F6C] cursor-pointer whitespace-nowrap"
+              >
+                <Cloud className="w-4 h-4 shrink-0" />
+                <span>{t.createBackup}</span>
+              </button>
+              <button
+                onClick={() => {
+                  const payload = { settings, categories, items, inventory, deals, exportedAt: new Date().toISOString() };
+                  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `freshly_backup_${Date.now()}.json`;
+                  a.click();
+                  URL.revokeObjectURL(url);
+                }}
+                className="min-h-[42px] px-4 rounded-xl border border-sky-200 text-[#0B4F6C] text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-sky-50 cursor-pointer whitespace-nowrap"
+              >
+                <Download className="w-4 h-4 shrink-0" />
+                <span>{t.downloadJson}</span>
+              </button>
+            </div>
           </div>
 
           <div className="bg-white border border-sky-100 rounded-2xl divide-y divide-sky-100">
             {backups.length === 0 ? (
               <div className="p-8 text-center text-xs text-slate-500">
-                No cloud snapshots saved yet. Create your first snapshot above.
+                {lang === 'ar'
+                  ? 'لا توجد نسخ احتياطية محفوظة بعد. أنشئ أول نسخة من الأعلى.'
+                  : 'No cloud snapshots saved yet. Create your first snapshot above.'}
               </div>
             ) : (
               backups.map((bak) => (
-                <div key={bak.id} className="p-4 flex flex-wrap items-center justify-between gap-4">
-                  <div className="flex items-center gap-3">
-                    <Archive className="w-4 h-4 text-[#0284C7]" />
-                    <div>
-                      <div className="text-sm font-semibold text-[#06283D]">{bak.label}</div>
-                      <div className="text-xs text-slate-500">
-                        {bak.itemCount} items · {bak.orderCount} orders · {bak.createdBy}
+                <div key={bak.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-start gap-3 min-w-0 flex-1">
+                    <Archive className="w-4 h-4 text-[#0284C7] shrink-0 mt-0.5" />
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="text-sm font-semibold text-[#05384C] truncate">{bak.label}</div>
+                      <div className="text-xs text-slate-500 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                        <span className="whitespace-nowrap">
+                          {lang === 'ar' ? `${bak.itemCount} صنف` : `${bak.itemCount} items`}
+                        </span>
+                        <span>·</span>
+                        <span className="whitespace-nowrap">
+                          {lang === 'ar' ? `${bak.orderCount} طلب` : `${bak.orderCount} orders`}
+                        </span>
+                        <span>·</span>
+                        <span dir="ltr" className="truncate max-w-[200px] inline-block">
+                          {bak.createdBy}
+                        </span>
                       </div>
                     </div>
                   </div>
                   <button
                     onClick={() => onRestoreBackup(bak)}
-                    className="min-h-[38px] px-4 rounded-xl bg-sky-50 border border-sky-200 text-xs font-semibold text-[#0B4F6C] hover:bg-sky-100 cursor-pointer"
+                    className="min-h-[36px] px-3.5 rounded-xl bg-sky-50 border border-sky-200 text-xs font-semibold text-[#0B4F6C] hover:bg-sky-100 cursor-pointer whitespace-nowrap"
                   >
                     {t.restoreBackup}
                   </button>
@@ -8648,13 +8779,13 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     <div className="grid grid-cols-2 gap-3 text-xs">
                       <div className="p-3 rounded-xl bg-[#F4FAFC] border border-sky-100">
                         <div className="text-slate-500">{t.openingCash}</div>
-                        <div className="text-sm font-bold text-[#06283D] tabular-nums mt-0.5">
+                        <div dir="ltr" className="text-sm font-bold text-[#06283D] tabular-nums whitespace-nowrap inline-block mt-0.5">
                           {formatMoney(openShift.openingCashEgp, 'EGP', lang)}
                         </div>
                       </div>
                       <div className="p-3 rounded-xl bg-[#F4FAFC] border border-sky-100">
                         <div className="text-slate-500">{t.expectedCash}</div>
-                        <div className="text-sm font-bold text-[#0B4F6C] tabular-nums mt-0.5">
+                        <div dir="ltr" className="text-sm font-bold text-[#0B4F6C] tabular-nums whitespace-nowrap inline-block mt-0.5">
                           {formatMoney(liveShiftMetrics.expectedCashEgp, 'EGP', lang)}
                         </div>
                       </div>
@@ -8666,6 +8797,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       </label>
                       <input
                         type="number"
+                        dir="ltr"
                         min={0}
                         step="0.5"
                         required
@@ -8678,7 +8810,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     <div className="flex items-center justify-between p-3 rounded-xl bg-sky-50 border border-sky-100 text-xs">
                       <span className="font-semibold text-[#06283D]">{t.cashVariance}</span>
                       <span
-                        className={`font-bold tabular-nums ${
+                        dir="ltr"
+                        className={`font-bold tabular-nums whitespace-nowrap ${
                           liveVariance === 0
                             ? 'text-emerald-700'
                             : liveVariance > 0
@@ -8848,35 +8981,35 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
                   {/* Simplified 4-Metric Z-Report Summary */}
                   <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-                    <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200">
+                    <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200">
                       <div className="text-emerald-800 font-semibold">
                         {lang === 'ar' ? 'إجمالي الكاش' : 'Total Cash'}
                       </div>
-                      <div className="text-lg font-extrabold text-emerald-950 tabular-nums mt-1">
+                      <div dir="ltr" className="text-lg font-extrabold text-emerald-950 tabular-nums whitespace-nowrap inline-block mt-1">
                         {formatMoney(cashTotal, 'EGP', lang)}
                       </div>
                     </div>
-                    <div className="p-4 rounded-xl bg-sky-50 border border-sky-200">
+                    <div className="p-3.5 rounded-xl bg-sky-50 border border-sky-200">
                       <div className="text-sky-800 font-semibold">
                         {lang === 'ar' ? 'إجمالي الفيزا' : 'Total Card'}
                       </div>
-                      <div className="text-lg font-extrabold text-[#05384C] tabular-nums mt-1">
+                      <div dir="ltr" className="text-lg font-extrabold text-[#05384C] tabular-nums whitespace-nowrap inline-block mt-1">
                         {formatMoney(cardTotal, 'EGP', lang)}
                       </div>
                     </div>
-                    <div className={`p-4 rounded-xl border ${heldCount > 0 ? 'bg-amber-50 border-amber-300' : 'bg-slate-50 border-slate-200'}`}>
+                    <div className={`p-3.5 rounded-xl border ${heldCount > 0 ? 'bg-amber-50 border-amber-300' : 'bg-slate-50 border-slate-200'}`}>
                       <div className={heldCount > 0 ? 'text-amber-900 font-semibold' : 'text-slate-600 font-semibold'}>
                         {lang === 'ar' ? 'عدد المعلق' : 'Held Orders'}
                       </div>
-                      <div className={`text-lg font-extrabold tabular-nums mt-1 ${heldCount > 0 ? 'text-amber-950' : 'text-[#06283D]'}`}>
+                      <div dir="ltr" className={`text-lg font-extrabold tabular-nums whitespace-nowrap inline-block mt-1 ${heldCount > 0 ? 'text-amber-950' : 'text-[#06283D]'}`}>
                         {heldCount}
                       </div>
                     </div>
-                    <div className="p-4 rounded-xl bg-[#05384C] text-white border border-[#05384C]">
+                    <div className="p-3.5 rounded-xl bg-[#05384C] text-white border border-[#05384C]">
                       <div className="text-[#F7D774] font-semibold">
                         {lang === 'ar' ? 'إجمالي المبيعات' : 'Total Sales'}
                       </div>
-                      <div className="text-lg font-extrabold text-white tabular-nums mt-1">
+                      <div dir="ltr" className="text-lg font-extrabold text-white tabular-nums whitespace-nowrap inline-block mt-1">
                         {formatMoney(totalSalesEgp, 'EGP', lang)}
                       </div>
                     </div>
@@ -8884,27 +9017,27 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
                   {/* Secondary Drawer Reconciliation */}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                    <div className="p-3.5 rounded-xl bg-[#F4FAFC] border border-sky-100">
+                    <div className="p-3 rounded-xl bg-[#F4FAFC] border border-sky-100">
                       <div className="text-slate-500">{t.openingCash}</div>
-                      <div className="text-sm font-bold text-[#06283D] tabular-nums mt-1">
+                      <div dir="ltr" className="text-sm font-bold text-[#06283D] tabular-nums whitespace-nowrap inline-block mt-1">
                         {formatMoney(previewShift.openingCashEgp, 'EGP', lang)}
                       </div>
                     </div>
-                    <div className="p-3.5 rounded-xl bg-[#F4FAFC] border border-sky-100">
+                    <div className="p-3 rounded-xl bg-[#F4FAFC] border border-sky-100">
                       <div className="text-slate-500">{t.expectedCash}</div>
-                      <div className="text-sm font-bold text-[#0B4F6C] tabular-nums mt-1">
+                      <div dir="ltr" className="text-sm font-bold text-[#0B4F6C] tabular-nums whitespace-nowrap inline-block mt-1">
                         {formatMoney(previewShift.expectedCashEgp, 'EGP', lang)}
                       </div>
                     </div>
-                    <div className="p-3.5 rounded-xl bg-[#F4FAFC] border border-sky-100">
+                    <div className="p-3 rounded-xl bg-[#F4FAFC] border border-sky-100">
                       <div className="text-slate-500">{t.closingCash}</div>
-                      <div className="text-sm font-bold text-[#06283D] tabular-nums mt-1">
+                      <div dir="ltr" className="text-sm font-bold text-[#06283D] tabular-nums whitespace-nowrap inline-block mt-1">
                         {formatMoney(previewShift.closingCashEgp, 'EGP', lang)}
                       </div>
                     </div>
-                    <div className="p-3.5 rounded-xl bg-[#F4FAFC] border border-sky-100">
+                    <div className="p-3 rounded-xl bg-[#F4FAFC] border border-sky-100">
                       <div className="text-slate-500">{t.cashVariance}</div>
-                      <div className="text-sm font-bold text-[#0284C7] tabular-nums mt-1">
+                      <div dir="ltr" className="text-sm font-bold text-[#0284C7] tabular-nums whitespace-nowrap inline-block mt-1">
                         {previewShift.varianceEgp > 0 ? '+' : ''}
                         {formatMoney(previewShift.varianceEgp, 'EGP', lang)}
                       </div>
@@ -8914,14 +9047,14 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
                     <div className="rounded-xl border border-sky-100 overflow-hidden">
                       <div className="px-4 py-2.5 bg-[#F4FAFC] border-b border-sky-100 font-bold text-[#06283D]">
-                        Currency Totals
+                        {lang === 'ar' ? 'إجماليات العملات' : 'Currency Totals'}
                       </div>
                       <table className="w-full text-start text-xs border-collapse">
                         <tbody>
                           {(['EGP', 'EUR', 'USD'] as const).map((c) => (
                             <tr key={c} className="odd:bg-white even:bg-sky-50/85">
                               <td className="py-2 px-4 text-slate-600 font-medium">{c}</td>
-                              <td className="py-2 px-4 text-end font-bold tabular-nums text-[#06283D]">
+                              <td className="py-2 px-4 text-end font-bold tabular-nums text-[#06283D] whitespace-nowrap" dir="ltr">
                                 {formatMoney(previewShift.totalsByCurrency?.[c] || 0, c, lang)}
                               </td>
                             </tr>
@@ -8938,7 +9071,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           {(['cash', 'card', 'xpay', 'apple_pay', 'instapay'] as const).map((pm) => (
                             <tr key={pm} className="odd:bg-white even:bg-sky-50/85">
                               <td className="py-2 px-4 text-slate-600 font-medium">{pm.toUpperCase()}</td>
-                              <td className="py-2 px-4 text-end font-bold tabular-nums text-[#0B4F6C]">
+                              <td className="py-2 px-4 text-end font-bold tabular-nums text-[#0B4F6C] whitespace-nowrap" dir="ltr">
                                 {formatMoney(previewShift.totalsByPayment?.[pm] || 0, 'EGP', lang)}
                               </td>
                             </tr>
@@ -9205,20 +9338,26 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   setSavingStaff(false);
                 }
               }}
-              className="lg:col-span-5 bg-white border border-sky-100 rounded-2xl p-5 sm:p-6 space-y-4 scroll-mt-24"
+              className="lg:col-span-5 bg-white border border-sky-100 rounded-2xl p-4 sm:p-5 space-y-4 scroll-mt-24"
             >
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!isEditingStaff && allEntries.length > 0) setShowStaffForm((v) => !v);
+                  }}
+                  className="flex items-center gap-2 min-w-0 text-start flex-1 cursor-pointer"
+                >
                   <UserPlus className="w-4 h-4 text-[#0284C7] shrink-0" />
-                  <h3 className="text-base font-bold text-[#06283D] leading-snug">
+                  <h3 className="text-sm sm:text-base font-bold text-[#05384C] leading-snug truncate">
                     {isEditingStaff
                       ? isAr
                         ? 'تعديل حساب الموظف والصلاحيات'
                         : 'Edit Staff Account & Permissions'
                       : t.createEmployeeTitle}
                   </h3>
-                </div>
-                {isEditingStaff && (
+                </button>
+                {isEditingStaff ? (
                   <button
                     type="button"
                     onClick={() => {
@@ -9230,8 +9369,19 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     <X className="w-3.5 h-3.5" />
                     <span>{isAr ? 'إلغاء' : t.close}</span>
                   </button>
-                )}
+                ) : allEntries.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowStaffForm((v) => !v)}
+                    className="min-h-[32px] px-2.5 rounded-lg border border-sky-200 bg-sky-50 text-[11px] font-bold text-[#05384C] hover:bg-sky-100 cursor-pointer shrink-0 inline-flex items-center gap-1"
+                  >
+                    <span>{showStaffForm ? (isAr ? 'إخفاء' : 'Hide') : isAr ? 'إضافة +' : 'Add +'}</span>
+                  </button>
+                ) : null}
               </div>
+
+              {(isEditingStaff || allEntries.length === 0 || showStaffForm) && (
+                <>
 
               {isEditingStaff && (
                 <div className="rounded-xl border border-sky-200 bg-sky-50/80 px-3.5 py-2.5 text-xs font-semibold text-[#0B4F6C] flex items-center justify-between gap-2">
@@ -9374,11 +9524,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     </button>
                   </div>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 bg-[#F4FAFC] border border-sky-100 rounded-xl p-2.5">
+                <div className="grid grid-cols-2 gap-1.5 bg-[#F4FAFC] border border-sky-100 rounded-xl p-2">
                   {ALL_PERMISSION_KEYS.map((permKey) => (
                     <label
                       key={permKey}
-                      className="flex items-start gap-2.5 min-h-[38px] px-2 py-2 rounded-lg hover:bg-white/80 text-xs font-medium text-[#06283D] cursor-pointer select-none leading-tight transition-colors"
+                      className="flex items-start gap-2 min-h-[36px] px-2 py-1.5 rounded-lg hover:bg-white/80 text-[11px] sm:text-xs font-medium text-[#05384C] cursor-pointer select-none leading-tight transition-colors"
                     >
                       <input
                         type="checkbox"
@@ -9389,7 +9539,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                             [permKey]: e.target.checked,
                           }))
                         }
-                        className="w-4 h-4 mt-0.5 accent-[#0B4F6C] shrink-0"
+                        className="w-4 h-4 mt-0.5 accent-[#05384C] shrink-0"
                       />
                       <span className="leading-snug">{permissionLabels[permKey]}</span>
                     </label>
@@ -9446,6 +9596,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   </>
                 )}
               </button>
+                </>
+              )}
             </form>
 
             {/* Unified Staff Directory (Owner + Pending Invites + Active/Paused Members) */}

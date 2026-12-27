@@ -895,7 +895,7 @@ export function buildAnalyticsReportHtml(params: {
         .join('')
     : `<tr><td colspan="4" class="empty">${escapeHtml(t.noActiveOrder)}</td></tr>`;
 
-  const payMethods: PaymentMethod[] = ['cash', 'XPAY', 'card', 'apple_pay', 'instapay'];
+  const payMethods: PaymentMethod[] = ['cash', 'xpay', 'card', 'apple_pay', 'instapay'];
   const payRowsHtml = payMethods
     .map((method) => {
       const cnt = analytics.paymentBreakdown[method] || 0;
