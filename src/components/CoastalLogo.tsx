@@ -78,17 +78,17 @@ export const CoastalLogo: React.FC<CoastalLogoProps> = ({
     setImgFailed(false);
   }, [logoUrl]);
 
-  if (logoUrl && logoUrl.trim() && !imgFailed) {
+  const activeLogoUrl = (logoUrl && logoUrl.trim()) ? logoUrl : "/celiano-logo.png"; if (!imgFailed) {
     return (
       <img
-        src={resolveAssetUrl(logoUrl)}
+        src={resolveAssetUrl(activeLogoUrl)}
         alt="Celiano · Coffee & Drinks Logo"
         width={size}
         height={size}
         referrerPolicy="no-referrer"
         onError={() => setImgFailed(true)}
         style={{ width: size, height: size }}
-        className={`rounded-2xl object-cover shrink-0 border border-[#F5D27A]/60 bg-white/10 ${className}`}
+        className={`rounded-full object-contain shrink-0 border border-[#E5B84B]/70 bg-white p-0.5 ${className}`}
       />
     );
   }
