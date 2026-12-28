@@ -183,6 +183,15 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
   const [selectedItem, setSelectedItem] = useState<MenuItem | null>(null);
   const [addedFeedbackId, setAddedFeedbackId] = useState<string | null>(null);
   const [heroSlideIdx, setHeroSlideIdx] = useState(0);
+  const [heroHovered, setHeroHovered] = useState(false);
+  const [heroFocused, setHeroFocused] = useState(false);
+  const [heroDragging, setHeroDragging] = useState(false);
+  const [heroDragOffsetPx, setHeroDragOffsetPx] = useState(0);
+  const [heroTimerKey, setHeroTimerKey] = useState(0);
+  const heroDragStartXRef = useRef<number | null>(null);
+  const heroDragMovedRef = useRef(false);
+  const heroResumeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [heroManualPause, setHeroManualPause] = useState(false);
 
   // Checkout state
   const [customerAlias, setCustomerAlias] = useState('');
@@ -478,33 +487,116 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
     { code: 'ru', label: 'RU', flag: '🇷🇺' },
   ];
 
-  // Build Hero Carousel slides from real FRESHLY data
+  // Build auto-scrolling Spotlight / Offers & Ads slides from ALL active promos & deals
+  const activeDeals = useMemo(() => deals.filter((d) => d.active), [deals]);
+
   const heroSlides = useMemo(() => {
     const slides: Array<{
       id: string;
       kind: 'promo' | 'deal' | 'brand';
+      imageUrl?: string;
+      promoIndex?: number;
+      deal?: ExclusiveDeal;
     }> = [];
     if (promoAd.enabled && hasPromoAdContent) {
-      slides.push({ id: 'promo_spotlight', kind: 'promo' });
+      if (promoAd.images.length > 0) {
+        promoAd.images.forEach((imgUrl, idx) => {
+          slides.push({
+            id: `promo_spotlight_${idx}`,
+            kind: 'promo',
+            imageUrl: imgUrl,
+            promoIndex: idx,
+          });
+        });
+      } else {
+        slides.push({ id: 'promo_spotlight_0', kind: 'promo', promoIndex: 0 });
+      }
     }
-    if (activeDeal) {
-      slides.push({ id: `deal_${activeDeal.id}`, kind: 'deal' });
-    }
+    activeDeals.forEach((d) => {
+      slides.push({ id: `deal_${d.id}`, kind: 'deal', deal: d });
+    });
     slides.push({ id: 'brand_hero', kind: 'brand' });
     return slides;
-  }, [promoAd.enabled, hasPromoAdContent, activeDeal]);
+  }, [promoAd.enabled, promoAd.images, hasPromoAdContent, activeDeals]);
 
   const safeHeroIdx = heroSlides.length > 0 ? heroSlideIdx % heroSlides.length : 0;
+  const heroAutoPaused = heroHovered || heroFocused || heroDragging || heroManualPause;
+  const HERO_AUTO_MS = 4000;
 
-  const goToHeroSlide = (nextIdx: number) => {
+  const scheduleHeroResume = () => {
+    if (heroResumeTimeoutRef.current) clearTimeout(heroResumeTimeoutRef.current);
+    setHeroManualPause(true);
+    heroResumeTimeoutRef.current = setTimeout(() => {
+      setHeroManualPause(false);
+    }, 1800);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (heroResumeTimeoutRef.current) clearTimeout(heroResumeTimeoutRef.current);
+    };
+  }, []);
+
+  // Keep slide index within bounds when deals/promos change
+  useEffect(() => {
+    if (heroSlides.length > 0 && heroSlideIdx >= heroSlides.length) {
+      setHeroSlideIdx(0);
+    }
+  }, [heroSlides.length, heroSlideIdx]);
+
+  // Smooth auto-advance every 4 seconds (respects prefers-reduced-motion and pause states)
+  useEffect(() => {
+    if (subView !== 'menu' || heroSlides.length <= 1 || heroAutoPaused) return undefined;
+    if (
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return undefined;
+    }
+    const timer = window.setTimeout(() => {
+      setHeroSlideIdx((prev) => (prev + 1) % heroSlides.length);
+      setHeroTimerKey((k) => k + 1);
+    }, HERO_AUTO_MS);
+    return () => window.clearTimeout(timer);
+  }, [subView, heroSlides.length, heroAutoPaused, safeHeroIdx, heroTimerKey]);
+
+  const goToHeroSlide = (nextIdx: number, manual = true) => {
+    if (heroSlides.length === 0) return;
     const clamped = ((nextIdx % heroSlides.length) + heroSlides.length) % heroSlides.length;
     setHeroSlideIdx(clamped);
-    const el = heroTrackRef.current;
-    if (el) {
-      el.scrollTo({
-        left: clamped * el.clientWidth * (isRtl ? -1 : 1),
-        behavior: 'smooth',
-      });
+    setHeroTimerKey((k) => k + 1);
+    if (manual) scheduleHeroResume();
+  };
+
+  const handleHeroPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (heroSlides.length <= 1) return;
+    // Do not hijack button clicks
+    if ((e.target as HTMLElement | null)?.closest('button, a')) return;
+    heroDragStartXRef.current = e.clientX;
+    heroDragMovedRef.current = false;
+    setHeroDragging(true);
+    setHeroDragOffsetPx(0);
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+  };
+
+  const handleHeroPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!heroDragging || heroDragStartXRef.current === null) return;
+    const dx = e.clientX - heroDragStartXRef.current;
+    if (Math.abs(dx) > 6) heroDragMovedRef.current = true;
+    setHeroDragOffsetPx(Math.max(-220, Math.min(220, dx)));
+  };
+
+  const handleHeroPointerEnd = () => {
+    if (!heroDragging) return;
+    const dx = heroDragOffsetPx;
+    setHeroDragging(false);
+    setHeroDragOffsetPx(0);
+    heroDragStartXRef.current = null;
+    if (Math.abs(dx) >= 45) {
+      // Visual viewport is LTR-locked so swipe left (dx < 0) always advances next, swipe right goes prev
+      goToHeroSlide(dx < 0 ? safeHeroIdx + 1 : safeHeroIdx - 1, true);
+    } else {
+      scheduleHeroResume();
     }
   };
 
@@ -700,7 +792,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
           >
             {item.imageUrl && !failedImages[item.id] ? (
               <img
-                src={resolveAssetUrl(item.imageUrl)}
+                src={resolveAssetUrl(item.imageUrl, item.id)}
                 alt={fullName}
                 loading="lazy"
                 decoding="async"
@@ -1081,223 +1173,353 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
             }}
           />
 
-          {/* Hero Offers / Banners Carousel */}
-          <section aria-label="Featured Offers" className="relative">
+          {/* Celiano Spotlight / Offers & Ads — Smooth Auto-Scrolling Carousel / Ticker */}
+          <section
+            aria-label={
+              lang === 'ar'
+                ? 'عروض وإعلانات سيليانو المميزة'
+                : lang === 'fr'
+                  ? 'Offres et sélections Celiano'
+                  : lang === 'de'
+                    ? 'Celiano Angebote & Highlights'
+                    : lang === 'ru'
+                      ? 'Акции и предложения Celiano'
+                      : 'Celiano Spotlight & Offers'
+            }
+            aria-roledescription="carousel"
+            className="relative group"
+            onMouseEnter={() => setHeroHovered(true)}
+            onMouseLeave={() => setHeroHovered(false)}
+            onFocus={() => setHeroFocused(true)}
+            onBlur={() => setHeroFocused(false)}
+          >
             <div
               ref={heroTrackRef}
-              onScroll={(e) => {
-                const el = e.currentTarget;
-                if (el.clientWidth <= 0) return;
-                const rawIdx = Math.round(Math.abs(el.scrollLeft) / el.clientWidth);
-                if (rawIdx !== heroSlideIdx && rawIdx >= 0 && rawIdx < heroSlides.length) {
-                  setHeroSlideIdx(rawIdx);
-                }
-              }}
-              className="flex overflow-x-auto snap-x snap-mandatory no-scrollbar rounded-3xl shadow-sm"
+              dir="ltr"
+              onPointerDown={handleHeroPointerDown}
+              onPointerMove={handleHeroPointerMove}
+              onPointerUp={handleHeroPointerEnd}
+              onPointerCancel={handleHeroPointerEnd}
+              className="relative w-full overflow-hidden rounded-3xl shadow-md border border-[#E5B84B]/30 bg-[#05384C] touch-pan-y select-none cursor-grab active:cursor-grabbing"
             >
-              {heroSlides.map((slide) => {
-                if (slide.kind === 'promo') {
-                  const cover = promoAd.images[0] ? resolveAssetUrl(promoAd.images[0]) : resolveAssetUrl(YACHT_HERO_IMAGE_PATH);
+              <div
+                className="flex w-full will-change-transform"
+                style={{
+                  transform: `translate3d(calc(-${safeHeroIdx * 100}% + ${heroDragOffsetPx}px), 0, 0)`,
+                  transition: heroDragging
+                    ? 'none'
+                    : 'transform 650ms cubic-bezier(0.22, 1, 0.36, 1)',
+                }}
+              >
+                {heroSlides.map((slide) => {
+                  const spotlightLabel =
+                    lang === 'ar'
+                      ? 'عرض سيليانو المميز'
+                      : lang === 'fr'
+                        ? 'Sélection Celiano'
+                        : lang === 'de'
+                          ? 'Celiano Highlight'
+                          : lang === 'ru'
+                            ? 'Выбор Celiano'
+                            : 'Celiano Spotlight';
+                  const viewSpotlightLabel =
+                    lang === 'ar'
+                      ? 'مشاهدة العرض'
+                      : lang === 'fr'
+                        ? 'Voir l’offre'
+                        : lang === 'de'
+                          ? 'Angebot ansehen'
+                          : lang === 'ru'
+                            ? 'Смотреть акцию'
+                            : 'View Spotlight';
+                  const applyCodeLabel =
+                    lang === 'ar'
+                      ? 'تطبيق الكود في السلة'
+                      : lang === 'fr'
+                        ? 'Appliquer le code'
+                        : lang === 'de'
+                          ? 'Code anwenden'
+                          : lang === 'ru'
+                            ? 'Применить код'
+                            : 'Apply Code';
+                  const useCodeLabel =
+                    lang === 'ar'
+                      ? 'استخدم الكود:'
+                      : lang === 'fr'
+                        ? 'Code :'
+                        : lang === 'de'
+                          ? 'Code:'
+                          : lang === 'ru'
+                            ? 'Код:'
+                            : 'Use code:';
+
+                  if (slide.kind === 'promo') {
+                    const cover = slide.imageUrl
+                      ? resolveAssetUrl(slide.imageUrl)
+                      : resolveAssetUrl('/freshly-images/hd_hot_chocolate.webp?v=celiano3', 'hd_hot_chocolate');
+                    return (
+                      <div
+                        key={slide.id}
+                        dir={isRtl ? 'rtl' : 'ltr'}
+                        className="relative w-full shrink-0 overflow-hidden h-[205px] sm:h-[240px] md:h-[260px] bg-[#05384C] flex items-end"
+                      >
+                        <img
+                          src={cover}
+                          alt={promoAd.title || settings.cafeName}
+                          decoding="async"
+                          draggable={false}
+                          referrerPolicy="no-referrer"
+                          className="absolute inset-0 w-full h-full object-cover object-center pointer-events-none"
+                        />
+                        <div
+                          className="absolute inset-0 pointer-events-none"
+                          style={{
+                            background: isRtl
+                              ? 'linear-gradient(270deg, rgba(5,56,76,0.92) 0%, rgba(5,56,76,0.70) 52%, rgba(5,56,76,0.22) 100%)'
+                              : 'linear-gradient(90deg, rgba(5,56,76,0.92) 0%, rgba(5,56,76,0.70) 52%, rgba(5,56,76,0.22) 100%)',
+                          }}
+                        />
+                        <div className="relative z-10 w-full p-4 sm:p-6 flex flex-col justify-end gap-2.5 text-white h-full">
+                          <div className="flex items-center justify-between gap-2">
+                            <span
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10.5px] sm:text-[11px] font-extrabold text-[#05384C] shadow-xs"
+                              style={{ backgroundColor: '#E5B84B' }}
+                            >
+                              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                              <span className="truncate">{spotlightLabel}</span>
+                            </span>
+                            {promoAd.autoDate && (
+                              <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-semibold text-white/90 bg-[#05384C]/55 px-2 py-0.5 rounded-md backdrop-blur-xs">
+                                <Calendar className="w-3 h-3 shrink-0 text-[#E5B84B]" />
+                                <span>{formattedOfferDate}</span>
+                              </span>
+                            )}
+                          </div>
+                          <div className="max-w-xl space-y-1">
+                            <h2 className="text-base sm:text-xl md:text-2xl font-extrabold leading-tight line-clamp-2 drop-shadow-xs">
+                              {promoAd.title || settings.todaysOffersTitle?.trim() || t.todaysOffersTitle}
+                            </h2>
+                            {promoAd.desc && (
+                              <p className="text-[11.5px] sm:text-sm text-white/90 line-clamp-2 leading-snug">
+                                {promoAd.desc}
+                              </p>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (typeof slide.promoIndex === 'number') setPromoSlideIdx(slide.promoIndex);
+                                setPromoSoundMuted(false);
+                                setPromoModalOpen(true);
+                              }}
+                              className="min-h-[36px] px-3.5 sm:px-4 rounded-xl text-[11.5px] sm:text-xs font-extrabold text-[#05384C] inline-flex items-center gap-1.5 shadow hover:brightness-105 transition-all cursor-pointer"
+                              style={{ backgroundColor: '#E5B84B' }}
+                            >
+                              {promoSoundActive ? <Volume2 className="w-3.5 h-3.5" /> : <Sparkles className="w-3.5 h-3.5" />}
+                              <span>{viewSpotlightLabel}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onChangeSubView('offers')}
+                              className="min-h-[36px] px-3.5 sm:px-4 rounded-xl bg-white/15 hover:bg-white/25 border border-[#E5B84B]/50 text-white text-[11.5px] sm:text-xs font-bold cursor-pointer transition-colors"
+                            >
+                              {seeAllLabel}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  if (slide.kind === 'deal' && slide.deal) {
+                    const dealObj = slide.deal;
+                    return (
+                      <div
+                        key={slide.id}
+                        dir={isRtl ? 'rtl' : 'ltr'}
+                        className="relative w-full shrink-0 overflow-hidden h-[205px] sm:h-[240px] md:h-[260px] flex items-center"
+                        style={{
+                          background:
+                            'linear-gradient(135deg, #05384C 0%, #0A526D 58%, #073E54 100%)',
+                        }}
+                      >
+                        <div
+                          className="absolute -end-16 -top-16 w-56 h-56 rounded-full opacity-20 pointer-events-none"
+                          style={{ background: 'radial-gradient(circle, #E5B84B 0%, transparent 70%)' }}
+                        />
+                        <div className="relative z-10 w-full p-5 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 text-white">
+                          <div className="space-y-1.5 max-w-xl min-w-0">
+                            <div
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[#05384C] text-[11px] font-extrabold shadow-xs"
+                              style={{ backgroundColor: '#E5B84B' }}
+                            >
+                              <Tag className="w-3.5 h-3.5 shrink-0" />
+                              <span>
+                                {lang === 'ar'
+                                  ? `خصم ${dealObj.discountPercent}%`
+                                  : `${dealObj.discountPercent}% OFF`}
+                              </span>
+                            </div>
+                            <h2 className="text-lg sm:text-2xl font-extrabold leading-tight line-clamp-2 text-white">
+                              {getDealTitle(dealObj, lang)}
+                            </h2>
+                            <p className="text-xs sm:text-sm font-medium text-white/85 flex flex-wrap items-center gap-1.5">
+                              <span>{useCodeLabel}</span>
+                              <span
+                                dir="ltr"
+                                className="font-mono-tabular font-extrabold px-2 py-0.5 rounded-md bg-white/15 border border-[#E5B84B]/60 text-[#FCE588]"
+                              >
+                                {dealObj.promoCode}
+                              </span>
+                              <span className="opacity-70">·</span>
+                              <span>{formattedOfferDate}</span>
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => applyDealAndOpenCart(dealObj)}
+                            className="min-h-[40px] px-5 rounded-xl text-[#05384C] text-xs sm:text-sm font-extrabold shadow-md hover:brightness-105 transition-all cursor-pointer shrink-0 self-start sm:self-center"
+                            style={{ backgroundColor: '#E5B84B' }}
+                          >
+                            {applyCodeLabel}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  }
+
                   return (
                     <div
                       key={slide.id}
-                      className={`relative w-full shrink-0 snap-center overflow-hidden min-h-[178px] sm:min-h-[214px] ${theme.headerBgClass} flex items-end`}
+                      dir={isRtl ? 'rtl' : 'ltr'}
+                      className={`relative w-full shrink-0 overflow-hidden h-[205px] sm:h-[240px] md:h-[260px] ${theme.headerBgClass} flex items-center`}
                     >
                       <img
-                        src={cover}
-                        alt={promoAd.title || settings.cafeName}
+                        src={resolveAssetUrl(YACHT_HERO_IMAGE_PATH)}
+                        alt={settings.cafeName}
                         decoding="async"
-                        referrerPolicy="no-referrer"
-                        className="absolute inset-0 w-full h-full object-cover object-center"
+                        draggable={false}
+                        className="absolute inset-0 w-full h-full object-cover object-center pointer-events-none"
                       />
                       <div
-                        className="absolute inset-0"
+                        className="absolute inset-0 pointer-events-none"
                         style={{
-                          background: 'linear-gradient(90deg, rgba(4,46,63,0.92) 0%, rgba(4,46,63,0.68) 55%, rgba(4,46,63,0.28) 100%)',
+                          background: isRtl
+                            ? 'linear-gradient(270deg, rgba(5,56,76,0.92) 0%, rgba(5,56,76,0.68) 58%, rgba(5,56,76,0.22) 100%)'
+                            : 'linear-gradient(90deg, rgba(5,56,76,0.92) 0%, rgba(5,56,76,0.68) 58%, rgba(5,56,76,0.22) 100%)',
                         }}
                       />
-                      <div className="relative z-10 w-full p-4 sm:p-6 flex flex-col justify-between gap-3 text-white">
-                        <div className="flex items-center justify-between gap-2">
-                          <span
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-extrabold text-slate-950"
-                            style={{ backgroundColor: theme.accentLightHex }}
-                          >
-                            <Sparkles className="w-3.5 h-3.5" />
-                            <span>{lang === 'ar' ? 'عرض سيليانو المميز' : 'Celiano Spotlight'}</span>
-                          </span>
-                          {promoAd.autoDate && (
-                            <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-semibold text-white/85">
-                              <Calendar className="w-3.5 h-3.5" />
-                              <span>{formattedOfferDate}</span>
-                            </span>
-                          )}
-                        </div>
-                        <div className="max-w-lg space-y-1">
-                          <h2 className="text-lg sm:text-2xl font-extrabold leading-tight line-clamp-1">
-                            {promoAd.title || settings.todaysOffersTitle?.trim() || t.todaysOffersTitle}
-                          </h2>
-                          {promoAd.desc && (
-                            <p className="text-xs sm:text-sm text-white/85 line-clamp-2 leading-snug">
-                              {promoAd.desc}
-                            </p>
-                          )}
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setPromoSoundMuted(false);
-                              setPromoModalOpen(true);
-                            }}
-                            className="min-h-[38px] px-4 rounded-xl text-xs font-extrabold text-slate-950 inline-flex items-center gap-1.5 shadow hover:brightness-105 transition-all cursor-pointer"
-                            style={{ backgroundColor: theme.accentLightHex }}
-                          >
-                            {promoSoundActive ? <Volume2 className="w-3.5 h-3.5" /> : <Sparkles className="w-3.5 h-3.5" />}
-                            <span>{lang === 'ar' ? 'مشاهدة العرض' : 'View Spotlight'}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onChangeSubView('offers')}
-                            className="min-h-[38px] px-4 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 text-white text-xs font-bold cursor-pointer transition-colors"
-                          >
-                            {seeAllLabel}
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                }
-
-                if (slide.kind === 'deal' && activeDeal) {
-                  return (
-                    <div
-                      key={slide.id}
-                      className={`relative w-full shrink-0 snap-center overflow-hidden min-h-[178px] sm:min-h-[214px] ${theme.offerBannerGradientClass} flex items-center`}
-                    >
-                      <div className="w-full p-5 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                        <div className="space-y-1.5 max-w-lg">
-                          <div className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg ${theme.headerBgClass} ${theme.accentTextClass} text-[11px] font-extrabold`}>
-                            <Tag className="w-3.5 h-3.5" />
-                            <span>{lang === 'ar' ? `خصم ${activeDeal.discountPercent}%` : `${activeDeal.discountPercent}% OFF`}</span>
+                      <div className="relative z-10 w-full p-5 sm:p-7 flex items-center justify-between gap-4 text-white">
+                        <div className="space-y-2 max-w-lg">
+                          <div className="flex items-center gap-2.5">
+                            <CoastalLogo
+                              palette={settings.logoPalette}
+                              logoUrl={settings.logoUrl}
+                              variant="goldCrest"
+                              size={46}
+                              className="shrink-0"
+                            />
+                            <div>
+                              <div
+                                className="font-pacifico text-2xl sm:text-3xl leading-none"
+                                style={{
+                                  background:
+                                    'linear-gradient(180deg, #FFF7D1 0%, #FCE588 55%, #E5B84B 100%)',
+                                  WebkitBackgroundClip: 'text',
+                                  WebkitTextFillColor: 'transparent',
+                                }}
+                              >
+                                Celiano
+                              </div>
+                              <div className="text-[10px] font-bold tracking-[0.16em] uppercase text-[#FCE588]">
+                                Coffee &amp; Drinks
+                              </div>
+                            </div>
                           </div>
-                          <h2 className={`text-xl sm:text-2xl font-extrabold leading-tight ${theme.offerBannerTextClass}`}>
-                            {getDealTitle(activeDeal, lang)}
-                          </h2>
-                          <p className={`text-xs sm:text-sm font-medium opacity-85 ${theme.offerBannerTextClass}`}>
-                            {lang === 'ar' ? 'استخدم الكود:' : 'Use code:'}{' '}
-                            <span className="font-mono-tabular font-extrabold">{activeDeal.promoCode}</span>
-                            {' · '}
-                            {formattedOfferDate}
+                          <p className="text-xs sm:text-sm text-white/90 font-semibold line-clamp-2">
+                            {settings.tagline || 'Good Drinks... Good Mood'}
                           </p>
+                          <button
+                            type="button"
+                            onClick={() => selectCategoryAndScroll('all')}
+                            className="min-h-[36px] px-4 rounded-xl text-xs font-extrabold text-[#05384C] hover:brightness-105 cursor-pointer shadow"
+                            style={{ backgroundColor: '#E5B84B' }}
+                          >
+                            {t.heroCta}
+                          </button>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => applyDealAndOpenCart(activeDeal)}
-                          className={`min-h-[42px] px-5 rounded-xl ${theme.headerBgClass} ${theme.accentTextClass} text-xs sm:text-sm font-extrabold shadow-md hover:brightness-110 transition-all cursor-pointer shrink-0`}
-                        >
-                          {lang === 'ar' ? 'تطبيق الكود في السلة' : 'Apply Code'}
-                        </button>
                       </div>
                     </div>
                   );
-                }
+                })}
+              </div>
 
-                return (
+              {/* Subtle Auto-Advance Progress Bar (Champagne Gold on Deep Teal) */}
+              {heroSlides.length > 1 && (
+                <div className="absolute inset-x-0 bottom-0 h-[3px] bg-white/15 pointer-events-none">
                   <div
-                    key={slide.id}
-                    className={`relative w-full shrink-0 snap-center overflow-hidden min-h-[178px] sm:min-h-[214px] ${theme.headerBgClass} flex items-center`}
+                    key={`bar_${safeHeroIdx}_${heroTimerKey}`}
+                    className="h-full origin-left celiano-carousel-progress"
+                    style={{
+                      backgroundColor: '#E5B84B',
+                      animationDuration: `${HERO_AUTO_MS}ms`,
+                      animationPlayState: heroAutoPaused ? 'paused' : 'running',
+                    }}
+                  />
+                </div>
+              )}
+
+              {/* Subtle Prev / Next Arrows */}
+              {heroSlides.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    aria-label={isRtl ? 'التالي' : 'Previous slide'}
+                    onClick={() => goToHeroSlide(safeHeroIdx - 1, true)}
+                    className="hidden sm:flex absolute left-3 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-[#05384C]/70 hover:bg-[#05384C] border border-[#E5B84B]/50 text-[#FCE588] items-center justify-center shadow-sm cursor-pointer transition-opacity opacity-0 group-hover:opacity-100 focus:opacity-100"
                   >
-                    <img
-                      src={resolveAssetUrl(YACHT_HERO_IMAGE_PATH)}
-                      alt={settings.cafeName}
-                      decoding="async"
-                      className="absolute inset-0 w-full h-full object-cover object-center"
-                    />
-                    <div
-                      className="absolute inset-0"
-                      style={{ background: theme.heroOverlay }}
-                    />
-                    <div className="relative z-10 w-full p-5 sm:p-7 flex items-center justify-between gap-4 text-white">
-                      <div className="space-y-2 max-w-lg">
-                        <div className="flex items-center gap-2.5">
-                          <CoastalLogo
-                            palette={settings.logoPalette}
-                            logoUrl={settings.logoUrl}
-                            variant="goldCrest"
-                            size={44}
-                            className="shrink-0"
-                          />
-                          <div>
-                            <div
-                              className="font-pacifico text-2xl sm:text-3xl leading-none"
-                              style={{
-                                background: `linear-gradient(180deg, #FFF7D1 0%, ${theme.accentLightHex} 60%, ${theme.accentHex} 100%)`,
-                                WebkitBackgroundClip: 'text',
-                                WebkitTextFillColor: 'transparent',
-                              }}
-                            >
-                              Celiano
-                            </div>
-                            <div className={`text-[10px] font-bold tracking-[0.16em] uppercase ${theme.accentTextClass}`}>
-                              Coffee &amp; Drinks
-                            </div>
-                          </div>
-                        </div>
-                        <p className="text-xs sm:text-sm text-white/90 font-semibold">
-                          {settings.tagline || 'Good Drinks... Good Mood'}
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => selectCategoryAndScroll('all')}
-                          className="min-h-[38px] px-4 rounded-xl text-xs font-extrabold text-slate-950 hover:brightness-105 cursor-pointer"
-                          style={{ backgroundColor: theme.accentLightHex }}
-                        >
-                          {t.heroCta}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={isRtl ? 'السابق' : 'Next slide'}
+                    onClick={() => goToHeroSlide(safeHeroIdx + 1, true)}
+                    className="hidden sm:flex absolute right-3 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-[#05384C]/70 hover:bg-[#05384C] border border-[#E5B84B]/50 text-[#FCE588] items-center justify-center shadow-sm cursor-pointer transition-opacity opacity-0 group-hover:opacity-100 focus:opacity-100"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </>
+              )}
             </div>
 
+            {/* Subtle Pagination Dots (Deep Teal & Champagne Gold) */}
             {heroSlides.length > 1 && (
-              <>
-                <button
-                  type="button"
-                  aria-label="Previous slide"
-                  onClick={() => goToHeroSlide(safeHeroIdx - 1)}
-                  className="hidden sm:flex absolute start-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/85 hover:bg-white text-slate-900 items-center justify-center shadow cursor-pointer"
-                >
-                  {isRtl ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
-                </button>
-                <button
-                  type="button"
-                  aria-label="Next slide"
-                  onClick={() => goToHeroSlide(safeHeroIdx + 1)}
-                  className="hidden sm:flex absolute end-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/85 hover:bg-white text-slate-900 items-center justify-center shadow cursor-pointer"
-                >
-                  {isRtl ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-                </button>
-                <div className="flex items-center justify-center gap-1.5 mt-2.5">
-                  {heroSlides.map((s, idx) => {
-                    const active = idx === safeHeroIdx;
-                    return (
-                      <button
-                        key={`dot_${s.id}`}
-                        type="button"
-                        aria-label={`Slide ${idx + 1}`}
-                        onClick={() => goToHeroSlide(idx)}
-                        className="h-1.5 rounded-full transition-all cursor-pointer"
-                        style={{
-                          width: active ? 22 : 6,
-                          backgroundColor: active ? theme.primaryHex : '#CBD5E1',
-                        }}
-                      />
-                    );
-                  })}
-                </div>
-              </>
+              <div
+                className="flex items-center justify-center gap-1.5 mt-2.5"
+                role="tablist"
+                aria-label="Spotlight slides"
+              >
+                {heroSlides.map((s, idx) => {
+                  const active = idx === safeHeroIdx;
+                  return (
+                    <button
+                      key={`dot_${s.id}`}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      aria-label={`Slide ${idx + 1} / ${heroSlides.length}`}
+                      onClick={() => goToHeroSlide(idx, true)}
+                      className="h-1.5 rounded-full transition-all duration-300 cursor-pointer"
+                      style={{
+                        width: active ? 24 : 7,
+                        backgroundColor: active ? '#05384C' : 'rgba(5, 56, 76, 0.22)',
+                        boxShadow: active ? '0 0 0 1px #E5B84B' : 'none',
+                      }}
+                    />
+                  );
+                })}
+              </div>
             )}
           </section>
 
@@ -1336,7 +1558,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                     >
                       <span className={`w-12 h-12 sm:w-14 sm:h-14 rounded-xl overflow-hidden shrink-0 ${theme.surfaceSoftBgClass} shadow-2xs`}>
                         <img
-                          src={resolveAssetUrl(catThumb)}
+                          src={resolveAssetUrl(catThumb, cat.id)}
                           alt={getCategoryName(cat, lang)}
                           loading="lazy"
                           decoding="async"
@@ -1389,7 +1611,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                     >
                       <span className="w-5 h-5 rounded-md overflow-hidden shrink-0 bg-slate-100">
                         <img
-                          src={resolveAssetUrl(catThumb)}
+                          src={resolveAssetUrl(catThumb, cat.id)}
                           alt=""
                           loading="lazy"
                           decoding="async"
@@ -1463,7 +1685,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                         >
                           <span className={`w-6 h-6 rounded-lg overflow-hidden shrink-0 ${theme.surfaceSoftBgClass}`}>
                             <img
-                              src={resolveAssetUrl(catThumb)}
+                              src={resolveAssetUrl(catThumb, cat.id)}
                               alt=""
                               loading="lazy"
                               decoding="async"
@@ -2020,7 +2242,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
             <div className="relative h-56 sm:h-64 bg-sky-100 shrink-0">
               {selectedItem.imageUrl && !failedImages[selectedItem.id] ? (
                 <img
-                  src={resolveAssetUrl(selectedItem.imageUrl)}
+                  src={resolveAssetUrl(selectedItem.imageUrl, selectedItem.id)}
                   alt={getItemName(selectedItem, lang)}
                   referrerPolicy="no-referrer"
                   onError={() =>

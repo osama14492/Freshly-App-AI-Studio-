@@ -5,7 +5,23 @@ import './index.css';
 
 function cleanupStaleDevServiceWorkers() {
   try {
-    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
+    if (typeof window === 'undefined') return;
+    if ('caches' in window) {
+      window.caches
+        .keys()
+        .then((names) =>
+          Promise.all(
+            names
+              .filter((n) => {
+                if (n.includes('celiano3')) return false;
+                return n.includes('freshly') || n.includes('celiano-images');
+              })
+              .map((n) => window.caches.delete(n))
+          )
+        )
+        .catch(() => {});
+    }
+    if (!('serviceWorker' in navigator)) return;
     navigator.serviceWorker
       .getRegistrations()
       .then((regs) =>

@@ -101,7 +101,7 @@ export const DEFAULT_MENU_EXPERIENCE: MenuExperienceConfig = {
   banners: [
     {
       id: 'bnr_hot_signature',
-      imageUrl: '/freshly-images/hd_spanish_latte.webp',
+      imageUrl: '/freshly-images/hd_spanish_latte.webp?v=celiano3',
       title: {
         en: 'Signature Hot Coffee — Brewed Fresh',
         ar: 'مشروبات القهوة الساخنة — محضّرة طازجاً',
@@ -116,7 +116,7 @@ export const DEFAULT_MENU_EXPERIENCE: MenuExperienceConfig = {
     },
     {
       id: 'bnr_iced_coffee',
-      imageUrl: '/freshly-images/ic_spanish.webp',
+      imageUrl: '/freshly-images/ic_spanish.webp?v=celiano3',
       title: {
         en: 'Iced Coffee Favorites — Chilled to Perfection',
         ar: 'أفضل مشروبات الآيس كوفي المثلجة',
@@ -131,7 +131,7 @@ export const DEFAULT_MENU_EXPERIENCE: MenuExperienceConfig = {
     },
     {
       id: 'bnr_milkshakes',
-      imageUrl: '/freshly-images/ms_pistachio.webp',
+      imageUrl: '/freshly-images/ms_pistachio.webp?v=celiano3',
       title: {
         en: 'Creamy Milkshakes — Pistachio, Oreo & More',
         ar: 'ميلك شيك كريمي — بيستاشيو، أوريو وأكثر',
@@ -146,7 +146,7 @@ export const DEFAULT_MENU_EXPERIENCE: MenuExperienceConfig = {
     },
     {
       id: 'bnr_mojito_fresh',
-      imageUrl: '/freshly-images/mj_blue_ocean.webp',
+      imageUrl: '/freshly-images/mj_blue_ocean.webp?v=celiano3',
       title: {
         en: 'Blue Ocean Mojito — Instant Refreshment',
         ar: 'موهيتو بلو أوشن — انتعاش فوري',
@@ -161,7 +161,7 @@ export const DEFAULT_MENU_EXPERIENCE: MenuExperienceConfig = {
     },
     {
       id: 'bnr_matcha',
-      imageUrl: '/freshly-images/mc_strawberry.webp',
+      imageUrl: '/freshly-images/mc_strawberry.webp?v=celiano3',
       title: {
         en: 'Ceremonial Matcha — Focus & Clean Energy',
         ar: 'ماتشا فاخرة — تركيز وطاقة نقية',
@@ -214,7 +214,7 @@ export const DEFAULT_MENU_EXPERIENCE: MenuExperienceConfig = {
       ru: 'Какое у вас сейчас настроение?',
     },
     subtitle: {
-      en: 'Pick a vibe and we will suggest 3 freshly made favorites.',
+      en: 'Pick a vibe and we will suggest 3 Celiano favorites made fresh.',
       ar: 'اختار مودك وهنرشحلك ٣ مشروبات طازجة تظبط يومك.',
       fr: 'Choisissez une ambiance pour 3 recommandations fraîches.',
       de: 'Wähle deinen Vibe für 3 frisch zubereitete Favoriten.',
@@ -341,15 +341,22 @@ export function normalizeMenuExperience(raw: unknown): MenuExperienceConfig {
     ? src.banners
         .filter((b): b is MarqueeBannerItem => Boolean(b && typeof b === 'object' && typeof b.imageUrl === 'string' && b.imageUrl.trim()))
         .slice(0, 12)
-        .map((b, idx) => ({
-          id: typeof b.id === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(b.id) ? b.id : `bnr_${idx + 1}`,
-          imageUrl: b.imageUrl.trim().slice(0, 500),
-          title: sanitizeLocalizedText(b.title, DEFAULT_MENU_EXPERIENCE.banners[0].title),
-          linkType: (b.linkType === 'category' || b.linkType === 'item' || b.linkType === 'url' ? b.linkType : 'none') as BannerLinkType,
-          linkTarget: typeof b.linkTarget === 'string' ? b.linkTarget.trim().slice(0, 300) : '',
-          sortOrder: typeof b.sortOrder === 'number' && Number.isFinite(b.sortOrder) ? b.sortOrder : idx + 1,
-          isActive: typeof b.isActive === 'boolean' ? b.isActive : true,
-        }))
+        .map((b, idx) => {
+          const rawImg = b.imageUrl.trim().slice(0, 500);
+          const versionedImg =
+            rawImg.includes('/freshly-images/') && !rawImg.includes('celiano3')
+              ? `${rawImg.split('?')[0]}?v=celiano3`
+              : rawImg;
+          return {
+            id: typeof b.id === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(b.id) ? b.id : `bnr_${idx + 1}`,
+            imageUrl: versionedImg,
+            title: sanitizeLocalizedText(b.title, DEFAULT_MENU_EXPERIENCE.banners[0].title),
+            linkType: (b.linkType === 'category' || b.linkType === 'item' || b.linkType === 'url' ? b.linkType : 'none') as BannerLinkType,
+            linkTarget: typeof b.linkTarget === 'string' ? b.linkTarget.trim().slice(0, 300) : '',
+            sortOrder: typeof b.sortOrder === 'number' && Number.isFinite(b.sortOrder) ? b.sortOrder : idx + 1,
+            isActive: typeof b.isActive === 'boolean' ? b.isActive : true,
+          };
+        })
         .sort((a, b) => a.sortOrder - b.sortOrder)
     : structuredClone(DEFAULT_MENU_EXPERIENCE.banners);
 

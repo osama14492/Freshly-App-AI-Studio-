@@ -3680,7 +3680,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     >
                       <div className="aspect-square bg-slate-50 relative overflow-hidden">
                         <img
-                          src={resolveAssetUrl(previewImg)}
+                          src={resolveAssetUrl(previewImg, cat.id)}
                           alt={getCategoryName(cat, lang)}
                           loading="lazy"
                           referrerPolicy="no-referrer"
@@ -11161,7 +11161,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   src={resolveAssetUrl(
                     editingCategory.imageUrl?.trim() ||
                       CATEGORY_THUMBNAILS[editingCategory.id] ||
-                      '/freshly-images/ic_classic.webp'
+                      '/freshly-images/ic_classic.webp?v=celiano3',
+                    editingCategory.id
                   )}
                   alt={getCategoryName(editingCategory, lang)}
                   referrerPolicy="no-referrer"

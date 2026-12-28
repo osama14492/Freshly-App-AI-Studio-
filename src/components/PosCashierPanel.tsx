@@ -760,7 +760,7 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
                     }`}
                   >
                     <img
-                      src={resolveAssetUrl(thumb)}
+                      src={resolveAssetUrl(thumb, cat.id)}
                       alt={getCategoryName(cat, lang)}
                       referrerPolicy="no-referrer"
                       className="w-7 h-7 rounded-lg object-cover bg-white shrink-0 border border-white/40"
@@ -790,7 +790,7 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
                 >
                   <div className="relative w-full aspect-square shrink-0 rounded-xl bg-slate-100 overflow-hidden border border-slate-100">
                     <img
-                      src={resolveAssetUrl(item.imageUrl)}
+                      src={resolveAssetUrl(item.imageUrl, item.id)}
                       alt={cleanName}
                       loading="lazy"
                       className="absolute inset-0 w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-200"

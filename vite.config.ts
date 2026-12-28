@@ -38,13 +38,37 @@ export default defineConfig(() => {
         manifest: false,
         injectManifest: undefined,
         workbox: {
+          cacheId: 'celiano-menu-v3-celiano3',
+          cleanupOutdatedCaches: true,
+          skipWaiting: true,
+          clientsClaim: true,
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           navigateFallback: `${normalizedBase}index.html`,
           navigateFallbackDenylist: [/^\/__/, /^\/api/, /^\/admin(?:-app)?(?:\/|$|\?)/],
           importScripts: [`${normalizedBase}sw-notifications.js`],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,webp,woff,woff2,webmanifest}'],
-          globIgnores: ['**/assets/aistudio/**', 'assets/aistudio/**'],
+          globIgnores: [
+            '**/assets/aistudio/**',
+            'assets/aistudio/**',
+            '**/freshly-images/**',
+            'freshly-images/**',
+          ],
           runtimeCaching: [
+            {
+              urlPattern: /\/freshly-images\/.*\.(?:webp|png|jpg|jpeg)(?:\?.*)?$/i,
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'celiano-images-v3-celiano3',
+                networkTimeoutSeconds: 4,
+                expiration: {
+                  maxEntries: 220,
+                  maxAgeSeconds: 60 * 60 * 24 * 14,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',

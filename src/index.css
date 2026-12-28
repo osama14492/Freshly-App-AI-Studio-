@@ -208,6 +208,23 @@
   animation: freshly-new-order-pulse 1.6s ease-in-out infinite;
 }
 
+/* Auto-scrolling Celiano Spotlight carousel progress bar */
+@keyframes celiano-carousel-progress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.celiano-carousel-progress {
+  animation-name: celiano-carousel-progress;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+  will-change: transform;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .freshly-marquee-track {
     animation: none !important;
@@ -218,5 +235,9 @@
   }
   .freshly-new-order-card {
     animation: none !important;
+  }
+  .celiano-carousel-progress {
+    animation: none !important;
+    transform: scaleX(1) !important;
   }
 }

@@ -71,7 +71,7 @@ export const MenuExperienceEditor: React.FC<MenuExperienceEditorProps> = ({
         ...prev.banners,
         {
           id: `bnr_${Date.now()}`,
-          imageUrl: '/freshly-images/hd_spanish_latte.webp',
+          imageUrl: '/freshly-images/hd_spanish_latte.webp?v=celiano3',
           title: {
             en: 'New Featured Drink',
             ar: 'مشروب مميز جديد',

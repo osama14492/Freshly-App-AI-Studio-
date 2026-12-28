@@ -1,5 +1,37 @@
 // Background Notification & Push Handler for Celiano · Coffee & Drinks Service Worker
-const SW_REVISION = '2026-12-27-celiano-1';
+const SW_REVISION = '2026-12-28-celiano-3';
+const ACTIVE_IMAGE_CACHE = 'celiano-images-v3-celiano3';
+
+self.addEventListener('install', () => {
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    (async () => {
+      try {
+        const cacheNames = await caches.keys();
+        await Promise.all(
+          cacheNames
+            .filter((name) => {
+              if (name === ACTIVE_IMAGE_CACHE || name.includes('celiano3')) return false;
+              return (
+                name.includes('freshly') ||
+                name.includes('celiano-images') ||
+                name.includes('workbox-precache')
+              );
+            })
+            .map((name) => caches.delete(name))
+        );
+      } catch {
+        // Ignore cache cleanup errors
+      }
+      if (self.clients && self.clients.claim) {
+        await self.clients.claim();
+      }
+    })()
+  );
+});
 
 self.addEventListener('push', (event) => {
   const defaultScope = (self.registration && self.registration.scope) || './';

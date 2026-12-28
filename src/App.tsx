@@ -140,6 +140,7 @@ import { CoastalLogo } from './components/CoastalLogo';
 import { CustomerMenuView } from './components/CustomerMenuView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { getAppTheme } from './constants/themes';
+import { formatBrandDisplay, normalizeCelianoImageUrl } from './components/LocalizedHelper';
 
 const AdminDashboardView = React.lazy(() =>
   import('./components/AdminDashboardView').then((m) => ({ default: m.AdminDashboardView }))
@@ -335,10 +336,18 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
   const snap0 = initialSnapshotRef.current;
   const [settings, setSettings] = useState<CafeSettings>(() => snap0?.settings || DEFAULT_SETTINGS);
   const [categories, setCategories] = useState<MenuCategory[]>(() =>
-    sortCategoriesByPriority(snap0?.categories?.length ? snap0.categories : INITIAL_CATEGORIES)
+    sortCategoriesByPriority(
+      (snap0?.categories?.length ? snap0.categories : INITIAL_CATEGORIES).map((c) => ({
+        ...c,
+        imageUrl: normalizeCelianoImageUrl(c.imageUrl, c.id),
+      }))
+    )
   );
   const [items, setItems] = useState<MenuItem[]>(() =>
-    snap0?.items?.length ? snap0.items : INITIAL_MENU_ITEMS
+    (snap0?.items?.length ? snap0.items : INITIAL_MENU_ITEMS).map((i) => ({
+      ...i,
+      imageUrl: normalizeCelianoImageUrl(i.imageUrl, i.id),
+    }))
   );
   const [reviews, setReviews] = useState<ItemReview[]>(() =>
     snap0?.reviews?.length ? snap0.reviews : INITIAL_REVIEWS
@@ -809,11 +818,21 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
           ...raw,
           cafeName: legacyNames.has((raw.cafeName || '').trim())
             ? 'Celiano · Coffee & Drinks'
-            : raw.cafeName.replace(/FRESHLY\s*[·•\-–—]?\s*PREMIER\s+BEVER(?:I|A)DGE\s+CO\.?/gi, 'Celiano · Coffee & Drinks').replace(/FRESHLY/gi, 'Celiano'),
+            : formatBrandDisplay(raw.cafeName, 'Celiano · Coffee & Drinks'),
           ...(raw.qrTitle !== undefined ? { qrTitle: nextQrTitle } : {}),
           receiptFooter: legacyFooters.has((raw.receiptFooter || '').trim())
             ? 'Celiano · Coffee & Drinks — Good Drinks... Good Mood'
-            : (raw.receiptFooter || '').replace(/FRESHLY/gi, 'Celiano'),
+            : formatBrandDisplay(raw.receiptFooter, 'Celiano · Coffee & Drinks — Good Drinks... Good Mood'),
+          ...(raw.promoAdTitleAr !== undefined ? { promoAdTitleAr: formatBrandDisplay(raw.promoAdTitleAr, '') } : {}),
+          ...(raw.promoAdTitleEn !== undefined ? { promoAdTitleEn: formatBrandDisplay(raw.promoAdTitleEn, '') } : {}),
+          ...(raw.promoAdTitleFr !== undefined ? { promoAdTitleFr: formatBrandDisplay(raw.promoAdTitleFr, '') } : {}),
+          ...(raw.promoAdTitleDe !== undefined ? { promoAdTitleDe: formatBrandDisplay(raw.promoAdTitleDe, '') } : {}),
+          ...(raw.promoAdTitleRu !== undefined ? { promoAdTitleRu: formatBrandDisplay(raw.promoAdTitleRu, '') } : {}),
+          ...(raw.promoAdDescAr !== undefined ? { promoAdDescAr: formatBrandDisplay(raw.promoAdDescAr, '') } : {}),
+          ...(raw.promoAdDescEn !== undefined ? { promoAdDescEn: formatBrandDisplay(raw.promoAdDescEn, '') } : {}),
+          ...(raw.promoAdDescFr !== undefined ? { promoAdDescFr: formatBrandDisplay(raw.promoAdDescFr, '') } : {}),
+          ...(raw.promoAdDescDe !== undefined ? { promoAdDescDe: formatBrandDisplay(raw.promoAdDescDe, '') } : {}),
+          ...(raw.promoAdDescRu !== undefined ? { promoAdDescRu: formatBrandDisplay(raw.promoAdDescRu, '') } : {}),
           promoAdAudioDataUrl:
             remotePromoAudioRef.current !== null
               ? remotePromoAudioRef.current.dataUrl
@@ -1005,7 +1024,18 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
       query(collection(db, 'menu_categories'), where('sortOrder', '>=', 0), orderBy('sortOrder', 'asc')),
       (snap) => {
         if (!snap.empty) {
-          setCategories(sortCategoriesByPriority(snap.docs.map((d) => ({ ...(d.data() as MenuCategory), id: d.id }))));
+          setCategories(
+            sortCategoriesByPriority(
+              snap.docs.map((d) => {
+                const data = d.data() as MenuCategory;
+                return {
+                  ...data,
+                  id: d.id,
+                  imageUrl: normalizeCelianoImageUrl(data.imageUrl, d.id),
+                };
+              })
+            )
+          );
         }
       },
       (err) => {
@@ -1017,7 +1047,16 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
       query(collection(db, 'menu_items'), where('priceUsd', '>=', 0)),
       (snap) => {
         if (!snap.empty) {
-          setItems(snap.docs.map((d) => ({ ...(d.data() as MenuItem), id: d.id })));
+          setItems(
+            snap.docs.map((d) => {
+              const data = d.data() as MenuItem;
+              return {
+                ...data,
+                id: d.id,
+                imageUrl: normalizeCelianoImageUrl(data.imageUrl, d.id),
+              };
+            })
+          );
         }
       },
       (err) => {
@@ -1361,13 +1400,37 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
 
       const preferLanCatalog = networkMode === 'lan' || !isBrowserOnline;
       if (st.settings && (preferLanCatalog || !settingsRef.current?.cafeName)) {
-        setSettings((prev) => ({ ...prev, ...(st.settings as CafeSettings) }));
+        const ls = st.settings as CafeSettings;
+        setSettings((prev) => ({
+          ...prev,
+          ...ls,
+          cafeName: formatBrandDisplay(ls.cafeName, prev.cafeName || 'Celiano · Coffee & Drinks'),
+          ...(ls.receiptFooter !== undefined
+            ? { receiptFooter: formatBrandDisplay(ls.receiptFooter, 'Celiano · Coffee & Drinks — Good Drinks... Good Mood') }
+            : {}),
+          ...(ls.promoAdTitleEn !== undefined ? { promoAdTitleEn: formatBrandDisplay(ls.promoAdTitleEn, '') } : {}),
+          ...(ls.promoAdTitleAr !== undefined ? { promoAdTitleAr: formatBrandDisplay(ls.promoAdTitleAr, '') } : {}),
+          ...(ls.promoAdDescEn !== undefined ? { promoAdDescEn: formatBrandDisplay(ls.promoAdDescEn, '') } : {}),
+          ...(ls.promoAdDescAr !== undefined ? { promoAdDescAr: formatBrandDisplay(ls.promoAdDescAr, '') } : {}),
+        }));
       }
       if (Array.isArray(st.categories) && st.categories.length > 0 && preferLanCatalog) {
-        setCategories(st.categories);
+        setCategories(
+          sortCategoriesByPriority(
+            st.categories.map((c) => ({
+              ...c,
+              imageUrl: normalizeCelianoImageUrl(c.imageUrl, c.id),
+            }))
+          )
+        );
       }
       if (Array.isArray(st.items) && st.items.length > 0 && preferLanCatalog) {
-        setItems(st.items);
+        setItems(
+          st.items.map((i) => ({
+            ...i,
+            imageUrl: normalizeCelianoImageUrl(i.imageUrl, i.id),
+          }))
+        );
       }
       if (Array.isArray(st.deals) && st.deals.length > 0 && preferLanCatalog) {
         setDeals(st.deals);
@@ -3939,7 +4002,7 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
       messageAr: (deal.messageAr || deal.titleAr || 'عرض خاص').slice(0, 240),
       messageEn: (deal.messageEn || deal.titleEn || 'Special Deal').slice(0, 240),
       discountPercent: Math.min(90, Math.max(1, Number(deal.discountPercent) || 10)),
-      promoCode: (deal.promoCode || 'FRESHLY').slice(0, 24),
+      promoCode: (deal.promoCode || 'CELIANO').slice(0, 24),
       active: Boolean(deal.active),
       ...(deal.validDate ? { validDate: deal.validDate.slice(0, 30) } : {}),
     };
@@ -4241,7 +4304,7 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
               messageAr: (d.messageAr || d.titleAr || 'عرض خاص').slice(0, 240),
               messageEn: (d.messageEn || d.titleEn || 'Special Deal').slice(0, 240),
               discountPercent: Math.min(90, Math.max(1, Number(d.discountPercent) || 10)),
-              promoCode: (d.promoCode || 'FRESHLY').slice(0, 24),
+              promoCode: (d.promoCode || 'CELIANO').slice(0, 24),
               active: Boolean(d.active),
               ...(d.validDate ? { validDate: d.validDate.slice(0, 30) } : {}),
               createdAt: serverTimestamp(),
