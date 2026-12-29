@@ -143,7 +143,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
   lang,
   onLanguageChange,
   currency,
-  onCurrencyChange,
+  onCurrencyChange: _onCurrencyChange,
   settings,
   categories,
   items,
@@ -985,16 +985,16 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
           : lang === 'ru'
             ? 'Мой аккаунт'
             : 'Account & Preferences';
-  const prefsTitle =
+  const notificationsTitle =
     lang === 'ar'
-      ? 'اللغة والعملة'
+      ? 'التنبيهات'
       : lang === 'fr'
-        ? 'Langue et devise'
+        ? 'Notifications'
         : lang === 'de'
-          ? 'Sprache & Währung'
+          ? 'Benachrichtigungen'
           : lang === 'ru'
-            ? 'Язык и валюта'
-            : 'Language & Currency';
+            ? 'Уведомления'
+            : 'Notifications';
 
   return (
     <div className={`pb-32 ${theme.menuPageBgClass} min-h-[calc(100vh-4rem)]`}>
@@ -2098,67 +2098,29 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
             </button>
           </div>
 
-          {/* Language, Currency & Alerts Card */}
-          <div className="bg-white border border-slate-200 rounded-3xl p-5 space-y-4 shadow-xs">
-            <h2 className={`text-sm font-extrabold ${theme.primaryTextClass}`}>{prefsTitle}</h2>
-
-            <div className="space-y-3">
-              <div className="flex flex-wrap gap-1.5">
-                {heroLanguages.map((item) => {
-                  const active = lang === item.code;
-                  return (
-                    <button
-                      key={`acc_lang_${item.code}`}
-                      type="button"
-                      onClick={() => onLanguageChange(item.code)}
-                      className={`min-h-[38px] px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
-                        active
-                          ? 'text-white border-transparent shadow-xs'
-                          : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-sky-50'
-                      }`}
-                      style={active ? { backgroundColor: theme.primaryHex } : undefined}
-                    >
-                      <span>{item.label}</span>
-                      <span aria-hidden="true">{item.flag}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                {(['EGP', 'EUR', 'USD'] as Currency[]).map((code) => {
-                  const active = currency === code;
-                  return (
-                    <button
-                      key={`acc_cur_${code}`}
-                      type="button"
-                      onClick={() => onCurrencyChange(code)}
-                      className={`min-h-[38px] px-4 rounded-xl border text-xs font-extrabold transition-all cursor-pointer ${
-                        active
-                          ? 'text-slate-950 border-transparent shadow-xs'
-                          : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-sky-50'
-                      }`}
-                      style={active ? { backgroundColor: theme.accentLightHex } : undefined}
-                    >
-                      {code}
-                    </button>
-                  );
-                })}
-
-                <button
-                  type="button"
-                  onClick={onEnableAlerts}
-                  className={`min-h-[38px] px-3.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
-                    alertsEnabled
-                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                      : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-sky-50'
-                  }`}
-                >
-                  <BellRing className="w-3.5 h-3.5" style={{ color: alertsEnabled ? '#047857' : theme.secondaryHex }} />
-                  <span>{alertsEnabled ? t.alertsActive : t.enableAlerts}</span>
-                </button>
-              </div>
+          {/* Compact Notifications Card */}
+          <div className="bg-white border border-slate-200 rounded-2xl px-5 py-3.5 shadow-xs flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <BellRing
+                className="w-4 h-4 shrink-0"
+                style={{ color: alertsEnabled ? '#047857' : theme.secondaryHex }}
+              />
+              <span className={`text-sm font-extrabold truncate ${theme.primaryTextClass}`}>
+                {notificationsTitle}
+              </span>
             </div>
+
+            <button
+              type="button"
+              onClick={onEnableAlerts}
+              className={`min-h-[38px] px-3.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer ${
+                alertsEnabled
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-sky-50'
+              }`}
+            >
+              <span>{alertsEnabled ? t.alertsActive : t.enableAlerts}</span>
+            </button>
           </div>
 
           {/* Contact Details (controlled by settings.showContactDetails) */}
