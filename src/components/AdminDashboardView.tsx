@@ -92,6 +92,7 @@ import {
   StaffPermissionKey,
   StaffPermissions,
   StaffRole,
+  SupportTicket,
 } from '../types/cafe';
 import { TRANSLATIONS } from '../i18n/translations';
 import { convertAmount, formatMoney, getAllCurrencyEquivalents } from '../utils/currency';
@@ -232,7 +233,10 @@ jobs:
         run: |
           npm install --legacy-peer-deps
           npm run build
+          if [ -f dist/admin.html ]; then cp -f dist/admin.html dist/index.html; fi
           find dist/assets/aistudio -type f \\( -name 'Screenshot_*' -o -name 'Screen_Recording_*' -o -name '2026*' \\) -delete 2>/dev/null || true
+          # Ensure the native Android APK boots directly into LCJ DRINKS Admin (never the Customer QR page)
+          cp dist/admin.html dist/index.html
 
       - name: Initialize Capacitor Android project, Plugins, Deep Link & Native Icons
         run: |
@@ -242,10 +246,10 @@ jobs:
             npx cap add android
           fi
           mkdir -p assets
-          cp public/pwa-512x512.png assets/icon-only.png
-          cp public/pwa-maskable-512x512.png assets/icon-foreground.png
-          cp public/pwa-512x512.png assets/splash.png
-          cp public/pwa-512x512.png assets/splash-dark.png
+          cp public/icons/admin-512x512.png assets/icon-only.png
+          cp public/icons/admin-maskable-512x512.png assets/icon-foreground.png
+          cp public/icons/admin-512x512.png assets/splash.png
+          cp public/icons/admin-512x512.png assets/splash-dark.png
           node -e "import('sharp').catch(()=>import('./node_modules/@capacitor/assets/node_modules/sharp/lib/index.js')).then(({default:s})=>s({create:{width:1024,height:1024,channels:4,background:'#FFFFFF'}}).png().toFile('assets/icon-background.png'))"
           npx capacitor-assets generate --android --iconBackgroundColor '#FFFFFF' --splashBackgroundColor '#FFFFFF'
           npx cap sync android
@@ -336,7 +340,7 @@ jobs:
             // Notification smallIcon in res/drawable (required by LocalNotifications & ForegroundService)
             const drawableDir = "android/app/src/main/res/drawable";
             fs.mkdirSync(drawableDir, { recursive: true });
-            fs.copyFileSync("public/pwa-192x192.png", path.join(drawableDir, "ic_stat_freshly.png"));
+            fs.copyFileSync("public/icons/admin-192x192.png", path.join(drawableDir, "ic_stat_freshly.png"));
 
             // Generate 5 native PCM WAV order alert ringtones in res/raw
             const rawDir = "android/app/src/main/res/raw";
@@ -420,6 +424,8 @@ jobs:
               ["android.permission.FOREGROUND_SERVICE\\"", "    <uses-permission android:name=\\"android.permission.FOREGROUND_SERVICE\\" />"],
               ["android.permission.FOREGROUND_SERVICE_DATA_SYNC", "    <uses-permission android:name=\\"android.permission.FOREGROUND_SERVICE_DATA_SYNC\\" />"],
               ["android.permission.RECEIVE_BOOT_COMPLETED", "    <uses-permission android:name=\\"android.permission.RECEIVE_BOOT_COMPLETED\\" />"],
+              ["android.permission.RECORD_AUDIO", "    <uses-permission android:name=\\"android.permission.RECORD_AUDIO\\" />"],
+              ["android.permission.MODIFY_AUDIO_SETTINGS", "    <uses-permission android:name=\\"android.permission.MODIFY_AUDIO_SETTINGS\\" />"],
               ["android.permission.CAMERA", "    <uses-permission android:name=\\"android.permission.CAMERA\\" />"],
               ["android.permission.READ_MEDIA_IMAGES", "    <uses-permission android:name=\\"android.permission.READ_MEDIA_IMAGES\\" />"],
               ["android.permission.READ_EXTERNAL_STORAGE", "    <uses-permission android:name=\\"android.permission.READ_EXTERNAL_STORAGE\\" android:maxSdkVersion=\\"32\\" />"],
@@ -428,10 +434,12 @@ jobs:
               ["android.permission.BLUETOOTH_CONNECT", "    <uses-permission android:name=\\"android.permission.BLUETOOTH_CONNECT\\" />"],
               ["android.permission.BLUETOOTH_SCAN", "    <uses-permission android:name=\\"android.permission.BLUETOOTH_SCAN\\" android:usesPermissionFlags=\\"neverForLocation\\" />"],
               ["android.permission.ACCESS_FINE_LOCATION", "    <uses-permission android:name=\\"android.permission.ACCESS_FINE_LOCATION\\" android:maxSdkVersion=\\"30\\" />"],
+              ["android.permission.NFC", "    <uses-permission android:name=\\"android.permission.NFC\\" />"],
               ["android.hardware.camera", "    <uses-feature android:name=\\"android.hardware.camera\\" android:required=\\"false\\" />"],
               ["android.hardware.bluetooth\\"", "    <uses-feature android:name=\\"android.hardware.bluetooth\\" android:required=\\"false\\" />"],
               ["android.hardware.bluetooth_le", "    <uses-feature android:name=\\"android.hardware.bluetooth_le\\" android:required=\\"false\\" />"],
-              ["android.hardware.usb.host", "    <uses-feature android:name=\\"android.hardware.usb.host\\" android:required=\\"false\\" />"]
+              ["android.hardware.usb.host", "    <uses-feature android:name=\\"android.hardware.usb.host\\" android:required=\\"false\\" />"],
+              ["android.hardware.nfc", "    <uses-feature android:name=\\"android.hardware.nfc\\" android:required=\\"false\\" />"]
             ];
             const toInsert = extraManifestEntries
               .filter(([needle]) => !xml.includes(needle))
@@ -764,6 +772,8 @@ interface AdminDashboardViewProps {
   newOrderIds?: string[];
   unreadOrdersCount?: number;
   onClearUnreadOrders?: () => void;
+  tickets?: SupportTicket[];
+  onResolveTicket?: (id: string) => Promise<void>;
 }
 
 function getOrderTimestampMs(val: unknown): number {
@@ -978,6 +988,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   newOrderIds = [],
   unreadOrdersCount = 0,
   onClearUnreadOrders,
+  tickets = [],
+  onResolveTicket,
 }) => {
   const t = TRANSLATIONS[lang];
   const [activeTab, setActiveTab] = useState<AdminTab>(staffRole === 'barista' ? 'orders' : 'pos');
@@ -1271,13 +1283,13 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         'Keep identical packageId (com.freshly.beveridge), same signing keystore, and increment versionCode on every build',
       workflowFile: '.github/workflows/build-android-apk.yml',
       icons: {
-        icon512: '/pwa-512x512.png',
-        maskable512: '/pwa-maskable-512x512.png',
-        icon192: '/pwa-192x192.png',
-        appleTouch: '/apple-touch-icon.png',
+        icon512: '/icons/admin-512x512.png',
+        maskable512: '/icons/admin-maskable-512x512.png',
+        icon192: '/icons/admin-192x192.png',
+        appleTouch: '/icons/admin-180x180.png',
       },
-      appVersionName: '1.0.0',
-      appVersionCode: 1,
+      appVersionName: '1.0',
+      appVersionCode: 1000001,
     };
     const blob = new Blob([JSON.stringify(apkConfig, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -8869,7 +8881,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               </p>
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <a
-                  href="/admin-app"
+                  href={`${import.meta.env.BASE_URL || '/'}admin-app`}
                   className="min-h-[34px] px-3 rounded-lg bg-white border border-sky-200 text-[#05384C] text-[11px] font-bold inline-flex items-center gap-1.5 hover:bg-sky-50"
                 >
                   <Smartphone className="w-3.5 h-3.5 text-[#0284C7]" />
@@ -10172,6 +10184,68 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 )}
               </div>
             </div>
+          </div>
+
+          {/* Customer Support Tickets Queue */}
+          <div className="bg-white border border-sky-100 rounded-2xl p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <BellRing className="w-4 h-4 text-[#0284C7]" />
+                <h4 className="text-sm font-bold text-[#06283D]">
+                  {isAr ? `تذاكر الدعم الفني من العملاء (${tickets.length})` : `Customer Support Tickets (${tickets.length})`}
+                </h4>
+              </div>
+              {tickets.filter((tk) => tk.status === 'open').length > 0 && (
+                <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[11px] font-bold tabular-nums">
+                  {tickets.filter((tk) => tk.status === 'open').length}{' '}
+                  {isAr ? 'مفتوحة' : 'open'}
+                </span>
+              )}
+            </div>
+
+            {tickets.length === 0 ? (
+              <p className="text-xs text-slate-500">
+                {isAr ? 'لا توجد رسائل دعم فني مسجلة حتى الآن.' : 'No customer support tickets yet.'}
+              </p>
+            ) : (
+              <div className="divide-y divide-sky-100">
+                {tickets.map((tk) => (
+                  <div key={tk.id} className="py-3 flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-bold text-[#06283D]">{tk.subject}</span>
+                        {tk.priority === 'urgent' && (
+                          <span className="px-2 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold">
+                            {isAr ? 'عاجل' : 'Urgent'}
+                          </span>
+                        )}
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                            tk.status === 'resolved'
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : 'bg-amber-50 text-amber-800 border border-amber-200'
+                          }`}
+                        >
+                          {tk.status === 'resolved'
+                            ? isAr ? 'تم الحل' : 'Resolved'
+                            : isAr ? 'مفتوحة' : 'Open'}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-600">{tk.message}</p>
+                    </div>
+                    {tk.status === 'open' && onResolveTicket && (
+                      <button
+                        type="button"
+                        onClick={() => onResolveTicket(tk.id)}
+                        className="min-h-[36px] px-3.5 rounded-xl bg-[#05384C] text-[#F7D774] text-xs font-bold hover:brightness-110 cursor-pointer shrink-0"
+                      >
+                        {isAr ? 'تحديد كمحلولة' : 'Resolve'}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Immutable Audit Trail */}

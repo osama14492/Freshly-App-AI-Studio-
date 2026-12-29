@@ -5801,7 +5801,11 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
               onSaveStaffInvite={handleSaveStaffInvite}
               onDeleteStaffInvite={handleDeleteStaffInvite}
               onOpenReceipt={(o) => setReceiptOrder(o)}
-              onBackToMenu={() => {}}
+              onBackToMenu={() => {
+                if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              tickets={tickets}
+              onResolveTicket={handleResolveTicket}
               onRefreshOrders={handleRefreshOrders}
               externalEditingOrder={externalEditingOrder}
               onClearExternalEditingOrder={() => setExternalEditingOrder(null)}

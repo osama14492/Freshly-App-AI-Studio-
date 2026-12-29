@@ -1055,7 +1055,15 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-9 gap-2">
           <button
             type="button"
-            onClick={onBackToMenu}
+            onClick={() => {
+              setSelectedCat('offers');
+              setSearchQuery('');
+              setCategoriesOpen(false);
+              if (typeof window !== 'undefined') {
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }
+              onBackToMenu();
+            }}
             className={`min-h-[48px] px-3 rounded-xl ${theme.primaryBtnGradientClass} text-white border border-white/25 text-xs font-bold flex items-center justify-center gap-1.5 hover:brightness-110 cursor-pointer`}
           >
             <Home className={`w-4 h-4 ${theme.accentTextClass}`} />

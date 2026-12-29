@@ -724,7 +724,7 @@ async function startServer(): Promise<void> {
               {
                 name: `Order ${orderNumber} (Table ${tableNumber})`,
                 amount_cents: amountCents,
-                description: 'FRESHLY Beverage Order',
+                description: 'LCJ DRINKS Beverage Order',
                 quantity: 1,
               },
             ],
@@ -748,7 +748,7 @@ async function startServer(): Promise<void> {
             integration_id: Number(paymobIntId),
             billing_data: {
               apartment: 'NA',
-              email: 'guest@freshly.local',
+              email: 'guest@lcjdrinks.local',
               floor: 'NA',
               first_name: customerName || 'Guest',
               street: `Table ${tableNumber}`,
@@ -758,7 +758,7 @@ async function startServer(): Promise<void> {
               postal_code: 'NA',
               city: 'Hurghada',
               country: 'EG',
-              last_name: 'FRESHLY',
+              last_name: 'LCJ DRINKS',
               state: 'NA',
             },
           }),
@@ -789,7 +789,7 @@ async function startServer(): Promise<void> {
         form.set('mode', 'payment');
         form.set('payment_method_types[0]', 'card');
         form.set('line_items[0][price_data][currency]', currency.toLowerCase());
-        form.set('line_items[0][price_data][product_data][name]', `FRESHLY Order ${orderNumber} · Table ${tableNumber}`);
+        form.set('line_items[0][price_data][product_data][name]', `LCJ DRINKS Order ${orderNumber} · Table ${tableNumber}`);
         form.set('line_items[0][price_data][unit_amount]', String(unitAmount));
         form.set('line_items[0][quantity]', '1');
         form.set('success_url', `${safeReturnUrl}${sep}paidOrder=${encodeURIComponent(orderNumber)}&gateway=stripe`);
@@ -907,7 +907,7 @@ async function startServer(): Promise<void> {
   const server = http.createServer(app);
   server.listen(PORT, '0.0.0.0', () => {
     const urls = getLanUrls();
-    console.log(`FRESHLY Server running at http://localhost:${PORT} (${IS_PROD ? 'production' : 'development'})`);
+    console.log(`LCJ DRINKS Server running at http://localhost:${PORT} (${IS_PROD ? 'production' : 'development'})`);
     if (urls.length > 0) {
       console.log(`LAN Access URL(s): ${urls.map((u) => u.url).join(', ')}`);
     }
@@ -915,6 +915,6 @@ async function startServer(): Promise<void> {
 }
 
 startServer().catch((err) => {
-  console.error('Failed to start FRESHLY server:', err);
+  console.error('Failed to start LCJ DRINKS server:', err);
   process.exit(1);
 });

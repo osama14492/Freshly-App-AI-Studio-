@@ -486,7 +486,7 @@ export async function requestBackgroundNotificationPermission(): Promise<Notific
 export async function showBackgroundNotification(
   title: string,
   body: string,
-  tag = 'bluewave-order',
+  tag = 'lcj-order',
   url = import.meta.env.BASE_URL || '/',
   toneOverride?: OrderAlertTone
 ): Promise<void> {
