@@ -11,18 +11,9 @@ import {
 import { formatMoney, getItemPriceInCurrency } from '../utils/currency';
 import {
   getCategoryName,
-  getItemName,
+  getFullProductName,
   resolveAssetUrl,
 } from './LocalizedHelper';
-
-function getShortDrinkTitle(fullName: string): string {
-  const parts = fullName.split(/\s*[:：]\s*/);
-  if (parts.length >= 2) {
-    const tail = parts.slice(1).join(' · ').trim();
-    if (tail) return tail;
-  }
-  return fullName;
-}
 
 interface MoodPickerModalProps {
   open: boolean;
@@ -281,8 +272,12 @@ export const MoodPickerModal: React.FC<MoodPickerModalProps> = ({
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {recommendedItems.map((item) => {
-                const rawName = getItemName(item, lang);
-                const shortName = getShortDrinkTitle(rawName);
+                const rawName = getFullProductName(
+                  item,
+                  categories.find((c) => c.id === item.categoryId),
+                  lang
+                );
+                const shortName = rawName;
                 const price = getItemPriceInCurrency(item, currency, settings);
                 const isAdded = addedId === item.id;
                 return (

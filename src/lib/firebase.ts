@@ -14,7 +14,7 @@ import {
   initializeFirestore,
   memoryLocalCache,
   persistentLocalCache,
-  persistentSingleTabManager,
+  persistentMultipleTabManager,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { isCapacitorNative } from '../utils/capacitorBridge';
@@ -22,10 +22,10 @@ import { isCapacitorNative } from '../utils/capacitorBridge';
 const app = initializeApp(firebaseConfig);
 
 const FIRESTORE_TRANSPORT_OPTS = {
-  // Force HTTP long-polling (cannot be combined with experimentalAutoDetectLongPolling)
-  // so proxied/iframe previews and restrictive mobile networks do not stall 10s on WebChannel streaming.
-  experimentalForceLongPolling: true,
-  experimentalLongPollingOptions: { timeoutSeconds: 15 },
+  // Auto-detect long-polling so browsers/iframes use fast HTTP/2 fetch streaming
+  // while buffering proxies or restrictive mobile networks fall back automatically.
+  // Avoids forcing a 15s long-polling hold timeout that exceeds Firestore's 10s online timer.
+  experimentalAutoDetectLongPolling: true,
   ignoreUndefinedProperties: true,
 };
 
@@ -36,7 +36,7 @@ function createFirestoreInstance() {
       {
         ...FIRESTORE_TRANSPORT_OPTS,
         localCache: persistentLocalCache({
-          tabManager: persistentSingleTabManager({ forceOwnership: true }),
+          tabManager: persistentMultipleTabManager(),
         }),
       },
       firebaseConfig.firestoreDatabaseId
@@ -60,8 +60,17 @@ function createFirestoreInstance() {
 export const db = createFirestoreInstance();
 export const auth = getAuth(app);
 
+let lastConnectionHealthy = true;
+let lastReconnectAttemptAt = 0;
+
 export async function reconnectFirestoreNetwork(): Promise<void> {
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    lastConnectionHealthy = false;
+    return;
+  }
+  const now = Date.now();
+  if (now - lastReconnectAttemptAt < 10_000) return;
+  lastReconnectAttemptAt = now;
   try {
     await enableNetwork(db);
   } catch {
@@ -71,10 +80,11 @@ export async function reconnectFirestoreNetwork(): Promise<void> {
 
 if (typeof window !== 'undefined') {
   window.addEventListener('online', () => {
+    lastReconnectAttemptAt = 0;
     void reconnectFirestoreNetwork();
   });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && navigator.onLine) {
+    if (document.visibilityState === 'visible' && navigator.onLine && !lastConnectionHealthy) {
       void reconnectFirestoreNetwork();
     }
   });
@@ -139,10 +149,12 @@ export function handleFirestoreError(
 
 export async function testConnection(): Promise<boolean> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    lastConnectionHealthy = false;
     return false;
   }
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
+    lastConnectionHealthy = true;
     return true;
   } catch (error) {
     const code =
@@ -156,8 +168,10 @@ export async function testConnection(): Promise<boolean> {
       msg.includes('Missing or insufficient permissions')
     ) {
       // Server responded cleanly (connection is healthy)
+      lastConnectionHealthy = true;
       return true;
     }
+    lastConnectionHealthy = false;
     if (msg.includes('the client is offline')) {
       console.warn('Firestore operating in offline cache mode until backend responds.');
     }

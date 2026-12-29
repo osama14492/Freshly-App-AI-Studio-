@@ -1,13 +1,14 @@
 import React, { useState } from 'react';
 import { Bluetooth, Edit3, Printer, Usb, X } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
-import { CafeOrder, CafeSettings, Language } from '../types/cafe';
+import { CafeOrder, CafeSettings, Language, MenuCategory, MenuItem } from '../types/cafe';
 import { formatMoney, getAllCurrencyEquivalents } from '../utils/currency';
 import { TRANSLATIONS } from '../i18n/translations';
 import { CoastalLogo } from './CoastalLogo';
 import { printEscPosBluetooth, printEscPosUsbSerial } from '../utils/thermalEscPos';
 import { getOrderTrackingBaseUrl } from '../utils/capacitorBridge';
 import { buildThermalReceiptHtml, printHtmlDocument } from '../utils/reportPrintAndExport';
+import { getOrderLineDisplayName } from './LocalizedHelper';
 
 interface ThermalReceiptModalProps {
   order: CafeOrder | null;
@@ -15,6 +16,8 @@ interface ThermalReceiptModalProps {
   lang: Language;
   onClose: () => void;
   onEditInvoice?: (order: CafeOrder) => void;
+  items?: MenuItem[];
+  categories?: MenuCategory[];
 }
 
 export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
@@ -23,18 +26,27 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
   lang,
   onClose,
   onEditInvoice,
+  items,
+  categories,
 }) => {
   const [escPosStatus, setEscPosStatus] = useState<{ ok: boolean; message: string } | null>(null);
   const [busyEscPos, setBusyEscPos] = useState(false);
 
   if (!order) return null;
+  const displayOrder: CafeOrder = {
+    ...order,
+    items: order.items.map((it) => ({
+      ...it,
+      name: getOrderLineDisplayName(it, items, categories, lang),
+    })),
+  };
   const t = TRANSLATIONS[lang];
   const equivalents = getAllCurrencyEquivalents(order.totalAmount, order.currency, settings);
   const trackingUrl = `${getOrderTrackingBaseUrl()}?track=${encodeURIComponent(order.id)}`;
 
   const handlePrint = async () => {
     document.documentElement.style.setProperty('--thermal-width', settings.thermalWidth);
-    const html = buildThermalReceiptHtml(order, settings, lang);
+    const html = buildThermalReceiptHtml(displayOrder, settings, lang);
     const res = await printHtmlDocument(html, `Receipt_${order.orderNumber}`, lang, 'receipt');
     setEscPosStatus({ ok: res.ok, message: res.message });
   };
@@ -43,7 +55,7 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
     if (busyEscPos) return;
     setBusyEscPos(true);
     try {
-      const res = await printEscPosBluetooth(order, settings);
+      const res = await printEscPosBluetooth(displayOrder, settings);
       setEscPosStatus(res);
     } finally {
       setBusyEscPos(false);
@@ -54,7 +66,7 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
     if (busyEscPos) return;
     setBusyEscPos(true);
     try {
-      const res = await printEscPosUsbSerial(order, settings);
+      const res = await printEscPosUsbSerial(displayOrder, settings);
       setEscPosStatus(res);
     } finally {
       setBusyEscPos(false);
@@ -108,7 +120,7 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
             </div>
 
             <div className="py-3 border-b border-dashed border-slate-300 space-y-2">
-              {order.items.map((item, idx) => (
+              {displayOrder.items.map((item, idx) => (
                 <div key={`${item.itemId}_${idx}`} className="flex items-start justify-between gap-2">
                   <div className="flex-1">
                     <div className="font-semibold text-slate-800">

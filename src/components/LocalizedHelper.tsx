@@ -210,6 +210,150 @@ export function stripCategoryPrefix(name: string): string {
   return trimmed;
 }
 
+function normalizeForNameMatch(input: string): string {
+  return (input || '')
+    .toLowerCase()
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const GENERAL_NON_FLAVOR_CATEGORIES = new Set([
+  'hot_drinks',
+  'fruit_platters',
+  'soft_drinks',
+  'asian_drinks',
+  'energy_refresh',
+]);
+
+/**
+ * Returns a clean, unified product display name across all 5 languages (EN, AR, DE, FR, RU),
+ * combining the flavor/item name with its drink-type category while avoiding duplicate words
+ * and leaving general categories (Hot Drinks, Fruit Platters, Soft Drinks, etc.) untouched.
+ *
+ * In Arabic (AR), the flavor always comes FIRST and the drink type comes AFTER ("<Item> <Type>").
+ */
+export function getFullProductName(
+  product: MenuItem,
+  category?: MenuCategory | string | null,
+  lang: Language = 'en'
+): string {
+  const raw = getItemName(product, lang) || product.nameEn || product.nameAr || '';
+  const base = stripCategoryPrefix(raw);
+  if (!base) return '';
+
+  const rawCat =
+    (typeof category === 'string' ? category : category?.id || category?.slug) ||
+    product.categoryId ||
+    '';
+  const catId = rawCat.toLowerCase().replace(/[\s-]+/g, '_').trim();
+
+  if (!catId || GENERAL_NON_FLAVOR_CATEGORIES.has(catId)) {
+    return base;
+  }
+
+  const norm = normalizeForNameMatch(base);
+
+  if (catId.includes('milkshake')) {
+    if (/(milk\s*shake|milchshake|ميلك\s*شيك|милкшейк)/i.test(norm)) return base;
+    if (lang === 'ar') return `${base} ميلك شيك`;
+    if (lang === 'de') return `${base} Milchshake`;
+    if (lang === 'fr') return `Milkshake ${base}`;
+    if (lang === 'ru') return `Милкшейк ${base}`;
+    return `${base} Milkshake`;
+  }
+
+  if (catId.includes('smoothie')) {
+    if (/(smoothie|سموذي|سموزي|смузи)/i.test(norm)) return base;
+    if (lang === 'ar') return `${base} سموذي`;
+    if (lang === 'de') return `${base} Smoothie`;
+    if (lang === 'fr') return `Smoothie ${base}`;
+    if (lang === 'ru') return `Смузи ${base}`;
+    return `${base} Smoothie`;
+  }
+
+  if (catId.includes('mojito')) {
+    if (/(mojito|موهيتو|мохито)/i.test(norm)) return base;
+    if (lang === 'ar') return `${base} موهيتو`;
+    if (lang === 'de') return `${base} Mojito`;
+    if (lang === 'fr') return `Mojito ${base}`;
+    if (lang === 'ru') return `Мохито ${base}`;
+    return `${base} Mojito`;
+  }
+
+  if (catId.includes('frappe')) {
+    if (/(frapp[eé]?|فرابيه|فرابي|фраппе)/i.test(norm)) return base;
+    if (lang === 'ar') return `${base} فرابيه`;
+    if (lang === 'de') return `${base} Frappé`;
+    if (lang === 'fr') return `Frappé ${base}`;
+    if (lang === 'ru') return `Фраппе ${base}`;
+    return `${base} Frappe`;
+  }
+
+  if (catId.includes('iced_tea') || catId.includes('ice_tea')) {
+    if (/(iced?\s*tea|eistee|th[eé]\s*glac[eé]|ايس\s*تي|شاي\s*مثلج|холодный\s*чай)/i.test(norm)) {
+      return base;
+    }
+    if (lang === 'ar') return `${base} آيس تي`;
+    if (lang === 'de') return `${base} Eistee`;
+    if (lang === 'fr') return `Thé Glacé ${base}`;
+    if (lang === 'ru') return `Холодный чай ${base}`;
+    return `${base} Iced Tea`;
+  }
+
+  if (catId.includes('fresh_juice') || catId === 'juice' || catId === 'juices') {
+    if (/(juice|saft|\bjus\b|عصير|عصائر|сок)/i.test(norm)) return base;
+    if (lang === 'ar') return `${base} عصير`;
+    if (lang === 'de') return `${base} Saft`;
+    if (lang === 'fr') return `Jus de ${base}`;
+    if (lang === 'ru') return `Сок ${base}`;
+    return `${base} Juice`;
+  }
+
+  if (catId.includes('matcha')) {
+    if (/(matcha|ماتشا|матча)/i.test(norm)) return base;
+    if (lang === 'ar') return `${base} ماتشا`;
+    if (lang === 'de') return `${base} Matcha`;
+    if (lang === 'fr') return `Matcha ${base}`;
+    if (lang === 'ru') return `Матча ${base}`;
+    return `${base} Matcha`;
+  }
+
+  if (catId.includes('iced_coffee') || catId.includes('ice_coffee')) {
+    if (/(\biced?\b|\bcold\s*brew\b|\beis\b|glac[eé]|ايس|مثلج|بارد|айс|холод)/i.test(norm)) {
+      return base;
+    }
+    if (lang === 'ar') return `${base} آيس`;
+    if (lang === 'de') return `Eis ${base}`;
+    if (lang === 'fr') return `${base} Glacé`;
+    if (lang === 'ru') return `Айс ${base}`;
+    return `Iced ${base}`;
+  }
+
+  return base;
+}
+
+/**
+ * Formats an order line item's display name at render/print time without mutating stored history.
+ * When `itemId` matches a current MenuItem, formats via getFullProductName in the active language.
+ */
+export function getOrderLineDisplayName(
+  line: { itemId?: string; name: string },
+  items: MenuItem[] | undefined,
+  categories: MenuCategory[] | undefined,
+  lang: Language
+): string {
+  if (line.itemId && items?.length) {
+    const found = items.find((it) => it.id === line.itemId);
+    if (found) {
+      const cat = categories?.find((c) => c.id === found.categoryId) || found.categoryId;
+      return getFullProductName(found, cat, lang);
+    }
+  }
+  return stripCategoryPrefix(line.name || '');
+}
+
 export function getItemDesc(item: MenuItem, lang: Language): string {
   switch (lang) {
     case 'ar':

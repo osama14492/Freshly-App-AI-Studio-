@@ -161,7 +161,7 @@ import {
   showBackgroundNotification,
   unlockOrderAudioContext,
 } from './utils/audioAndAlerts';
-import { getItemName } from './components/LocalizedHelper';
+import { getFullProductName } from './components/LocalizedHelper';
 import { getItemPriceInCurrency } from './utils/currency';
 import { requestVisaCheckoutSession } from './utils/paymentGateway';
 
@@ -2139,7 +2139,16 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
     const safeItems = payload.cart.slice(0, 30).map((e) => {
       const unitPrice = Number(getItemPriceInCurrency(e.item, currency, settings)) || 0;
       const qty = Math.max(1, Math.min(99, Math.round(Number(e.qty) || 1)));
-      const itemName = (getItemName(e.item, lang) || e.item.nameEn || e.item.nameAr || 'Drink').slice(0, 100);
+      const itemName = (
+        getFullProductName(
+          e.item,
+          categories.find((c) => c.id === e.item.categoryId),
+          lang
+        ) ||
+        e.item.nameEn ||
+        e.item.nameAr ||
+        'Drink'
+      ).slice(0, 100);
       return {
         itemId: String(e.item.id || 'item').slice(0, 64),
         name: itemName,
@@ -5856,6 +5865,8 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
             order={receiptOrder}
             settings={settings}
             lang={lang}
+            items={items}
+            categories={categories}
             onClose={() => setReceiptOrder(null)}
             onEditInvoice={
               isAdminApp && (isStaff || isDemoMode) && effectiveRole !== 'barista'

@@ -10,9 +10,10 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { CafeOrder, Language } from '../types/cafe';
+import { CafeOrder, Language, MenuCategory, MenuItem } from '../types/cafe';
 import { formatMoney } from '../utils/currency';
 import { XPayPaymentCard, getXPayPendingLabel } from './XPayPaymentCard';
+import { getOrderLineDisplayName } from './LocalizedHelper';
 
 function getOrderTimestampMs(val: unknown): number {
   if (!val) return Date.now();
@@ -37,6 +38,8 @@ interface OrderTrackingDrawerProps {
   onLookupOrder: (code: string) => Promise<void> | void;
   onRefreshOrder?: () => Promise<void> | void;
   roomLabel: string;
+  items?: MenuItem[];
+  categories?: MenuCategory[];
 }
 
 const COPY: Record<
@@ -208,6 +211,8 @@ export const OrderTrackingDrawer: React.FC<OrderTrackingDrawerProps> = ({
   onLookupOrder,
   onRefreshOrder,
   roomLabel,
+  items,
+  categories,
 }) => {
   const [searchCode, setSearchCode] = useState('');
   const [busy, setBusy] = useState(false);
@@ -470,7 +475,7 @@ export const OrderTrackingDrawer: React.FC<OrderTrackingDrawerProps> = ({
                       className="py-2 flex items-center justify-between gap-2 text-xs sm:text-sm"
                     >
                       <span className="font-semibold text-[#05384C]">
-                        {it.qty}× {it.name}
+                        {it.qty}× {getOrderLineDisplayName(it, items, categories, lang)}
                       </span>
                       <span className="font-bold text-slate-600 tabular-nums shrink-0">
                         {formatMoney(it.unitPrice * it.qty, activeOrder.currency, lang)}

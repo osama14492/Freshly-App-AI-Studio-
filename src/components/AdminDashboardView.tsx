@@ -100,7 +100,8 @@ import {
   formatBrandDisplay,
   getCategoryName,
   getDealTitle,
-  getItemName,
+  getFullProductName,
+  getOrderLineDisplayName,
   getPromoAdDesc,
   getPromoAdImages,
   getPromoAdTitle,
@@ -150,6 +151,7 @@ import {
 } from '../utils/capacitorBridge';
 import { preloadGoogleGsi } from '../lib/firebase';
 import { PWAInstallButton } from './PWAInstallButton';
+import { ImeSafeInput, ImeSafeTextarea } from './ImeSafeInput';
 import {
   SavedReportEntry,
   buildAnalyticsCsv,
@@ -1115,6 +1117,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [uploadingPromoImgs, setUploadingPromoImgs] = useState(false);
   const [savingPromoAd, setSavingPromoAd] = useState(false);
   const [promoAdSavedToast, setPromoAdSavedToast] = useState(false);
+  const [promoDirty, setPromoDirty] = useState(false);
+  const promoDirtyRef = useRef(false);
+  const [promoSyncKey, setPromoSyncKey] = useState(0);
+  const promoFormRef = useRef<HTMLFormElement | null>(null);
   const [previewingPromoSound, setPreviewingPromoSound] = useState<string | null>(null);
   const [uploadingPromoAudio, setUploadingPromoAudio] = useState(false);
   const [promoAudioUrlInput, setPromoAudioUrlInput] = useState('');
@@ -1125,6 +1131,56 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     sizeKb: number;
   } | null>(null);
   const [confirmingPromoAudio, setConfirmingPromoAudio] = useState(false);
+
+  const markPromoDirty = () => {
+    if (!promoDirtyRef.current) {
+      promoDirtyRef.current = true;
+      setPromoDirty(true);
+    }
+  };
+
+  const commitPromoField = (
+    field:
+      | 'promoAdTitleAr'
+      | 'promoAdTitleEn'
+      | 'promoAdTitleFr'
+      | 'promoAdTitleDe'
+      | 'promoAdTitleRu'
+      | 'promoAdDescAr'
+      | 'promoAdDescEn'
+      | 'promoAdDescFr'
+      | 'promoAdDescDe'
+      | 'promoAdDescRu',
+    rawValue: string
+  ) => {
+    promoDirtyRef.current = true;
+    setPromoDirty(true);
+    setSettingsDraft((prev) => (prev[field] === rawValue ? prev : { ...prev, [field]: rawValue }));
+  };
+
+  const readPromoTextOverrides = (form: HTMLFormElement | null): Partial<CafeSettings> => {
+    if (!form) return {};
+    const keys = [
+      'promoAdTitleAr',
+      'promoAdTitleEn',
+      'promoAdTitleFr',
+      'promoAdTitleDe',
+      'promoAdTitleRu',
+      'promoAdDescAr',
+      'promoAdDescEn',
+      'promoAdDescFr',
+      'promoAdDescDe',
+      'promoAdDescRu',
+    ] as const;
+    const out: Partial<CafeSettings> = {};
+    for (const k of keys) {
+      const node = form.elements.namedItem(k);
+      if (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement) {
+        out[k] = node.value;
+      }
+    }
+    return out;
+  };
 
   // Backups
   const [backupLabel, setBackupLabel] = useState('');
@@ -1151,7 +1207,26 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [confirmingOrderAudio, setConfirmingOrderAudio] = useState(false);
 
   useEffect(() => {
-    setSettingsDraft(settings);
+    setSettingsDraft((prev) => {
+      if (!promoDirtyRef.current) return settings;
+      return {
+        ...settings,
+        promoAdEnabled: prev.promoAdEnabled,
+        promoAdAutoDate: prev.promoAdAutoDate,
+        promoAdCategoryId: prev.promoAdCategoryId,
+        promoAdImages: prev.promoAdImages,
+        promoAdTitleAr: prev.promoAdTitleAr,
+        promoAdTitleEn: prev.promoAdTitleEn,
+        promoAdTitleFr: prev.promoAdTitleFr,
+        promoAdTitleDe: prev.promoAdTitleDe,
+        promoAdTitleRu: prev.promoAdTitleRu,
+        promoAdDescAr: prev.promoAdDescAr,
+        promoAdDescEn: prev.promoAdDescEn,
+        promoAdDescFr: prev.promoAdDescFr,
+        promoAdDescDe: prev.promoAdDescDe,
+        promoAdDescRu: prev.promoAdDescRu,
+      };
+    });
     setFxUsdToEgp(settings.rateEgpPerUsd || 50);
     setFxEurToEgp(
       Number(((settings.rateEgpPerUsd || 50) / (settings.rateEurPerUsd || 0.925926)).toFixed(2))
@@ -2646,7 +2721,16 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       tableNumber: '101',
                       customerAlias: 'Past Guest',
                       items: defaultItem
-                        ? [{ itemId: defaultItem.id, name: getItemName(defaultItem, lang), qty: 1, unitPrice: unitP }]
+                        ? [{
+                            itemId: defaultItem.id,
+                            name: getFullProductName(
+                              defaultItem,
+                              categories.find((c) => c.id === defaultItem.categoryId),
+                              lang
+                            ),
+                            qty: 1,
+                            unitPrice: unitP,
+                          }]
                         : [{ itemId: 'custom_item', name: 'Drink', qty: 1, unitPrice: 300 }],
                       currency: 'EGP',
                       subtotal: sub,
@@ -2881,7 +2965,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       {order.items.map((it, idx) => (
                         <div key={`${it.itemId}_${idx}`} className="flex items-center justify-between gap-2">
                           <span className="font-medium text-[#06283D] truncate">
-                            {it.qty}× {it.name}
+                            {it.qty}× {getOrderLineDisplayName(it, items, categories, lang)}
                           </span>
                           <span dir="ltr" className="tabular-nums text-slate-600 whitespace-nowrap shrink-0">
                             {formatMoney(it.unitPrice * it.qty, order.currency, lang)}
@@ -3168,7 +3252,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         {order.items.map((it, idx) => (
                           <div key={`${it.itemId}_${idx}`} className="flex justify-between">
                             <span className="font-semibold text-[#06283D]">
-                              {it.qty}× {it.name}
+                              {it.qty}× {getOrderLineDisplayName(it, items, categories, lang)}
                             </span>
                             <span className="tabular-nums text-slate-700 font-medium">
                               {formatMoney(it.unitPrice * it.qty, order.currency, lang)}
@@ -3766,7 +3850,13 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 if (!menuSearch.trim()) return true;
                 const q = menuSearch.toLowerCase();
                 return (
-                  getItemName(it, lang).toLowerCase().includes(q) ||
+                  getFullProductName(
+                    it,
+                    categories.find((c) => c.id === it.categoryId),
+                    lang
+                  )
+                    .toLowerCase()
+                    .includes(q) ||
                   it.nameEn.toLowerCase().includes(q) ||
                   it.nameAr.toLowerCase().includes(q)
                 );
@@ -3783,8 +3873,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     <div>
                       <div className="aspect-square bg-slate-50 relative overflow-hidden">
                         <img
-                          src={resolveAssetUrl(item.imageUrl)}
-                          alt={getItemName(item, lang)}
+                          src={resolveAssetUrl(item.imageUrl, item.id)}
+                          alt={getFullProductName(item, cat, lang)}
                           loading="lazy"
                           referrerPolicy="no-referrer"
                           className={`w-full h-full object-cover transition-opacity ${
@@ -3806,8 +3896,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                               : lang === 'ar' ? 'موقوف' : 'Out'}
                           </span>
                         </div>
-                        <div className="text-xs sm:text-sm font-bold text-[#05384C] mt-0.5 truncate">
-                          {getItemName(item, lang)}
+                        <div className="text-xs sm:text-sm font-bold text-[#05384C] mt-0.5 line-clamp-2 leading-snug">
+                          {getFullProductName(item, cat, lang)}
                         </div>
                         <div dir="ltr" className="mt-1 text-[11px] font-mono-tabular font-bold text-[#0B4F6C] whitespace-nowrap truncate">
                           {item.priceEgp} EGP · €{item.priceEur.toFixed(0)} · ${item.priceUsd.toFixed(0)}
@@ -4119,7 +4209,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     return (
                       <tr key={`cost_${it.id}`} className="hover:bg-sky-50/40">
                         <td className="py-2.5 px-3.5 font-semibold text-[#06283D]">
-                          {getItemName(it, lang)}
+                          {getFullProductName(
+                            it,
+                            categories.find((c) => c.id === it.categoryId),
+                            lang
+                          )}
                         </td>
                         <td className="py-2.5 px-3.5 font-mono-tabular text-slate-500 whitespace-nowrap" dir="ltr">
                           {linkedInv?.sku || it.inventoryId || '-'}
@@ -4759,7 +4853,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                             {t.roomLabel} {o.tableNumber} · {o.customerAlias}
                           </td>
                           <td className="py-2.5 px-3 text-[11px] text-slate-700 max-w-[260px]">
-                            {o.items.map((it) => `${it.qty}x ${it.name}`).join('، ')}
+                            {o.items
+                              .map((it) => `${it.qty}x ${getOrderLineDisplayName(it, items, categories, lang)}`)
+                              .join('، ')}
                           </td>
                           <td className="py-2.5 px-3 text-slate-600 whitespace-nowrap">
                             {o.paymentMethod.toUpperCase()} ({o.paymentStatus})
@@ -5583,7 +5679,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                             className="px-3 py-2.5 flex items-center justify-between gap-3 text-xs"
                           >
                             <span className="font-semibold text-[#06283D] truncate">
-                              {getItemName(it, lang)}
+                              {getFullProductName(
+                                it,
+                                categories.find((c) => c.id === it.categoryId),
+                                lang
+                              )}
                             </span>
                             <span
                               dir="ltr"
@@ -5882,6 +5982,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             };
 
             const handleResetFirstPoster = () => {
+              promoDirtyRef.current = false;
+              setPromoDirty(false);
               setSettingsDraft({
                 ...settingsDraft,
                 promoAdEnabled: true,
@@ -5899,28 +6001,37 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 promoAdDescRu: DEFAULT_PROMO_AD.descRu,
                 promoAdImages: [...DEFAULT_PROMO_AD.images],
               });
+              setPromoSyncKey((k) => k + 1);
               setPromoAdStatusMsg(null);
             };
 
             return (
               <form
+                ref={promoFormRef}
                 onSubmit={async (e) => {
                   e.preventDefault();
                   stopPromoAdAudio();
                   setPreviewingPromoSound(null);
                   setSavingPromoAd(true);
                   setPromoAdStatusMsg(null);
+                  const liveTextFields = readPromoTextOverrides(promoFormRef.current);
+                  const nextPayload: CafeSettings = {
+                    ...settingsDraft,
+                    ...liveTextFields,
+                    promoAdEnabled: isAdEnabled,
+                    promoAdAutoDate: isAutoDate,
+                    promoAdImages: draftPromoImages,
+                    promoAdSoundEnabled: isAdSoundEnabled,
+                    promoAdSoundPreset: activePromoSoundPreset,
+                    promoAdAudioDataUrl: customPromoAudioUrl,
+                    promoAdAudioName: customPromoAudioName,
+                  };
+                  setSettingsDraft(nextPayload);
                   try {
-                    await onSaveSettings({
-                      ...settingsDraft,
-                      promoAdEnabled: isAdEnabled,
-                      promoAdAutoDate: isAutoDate,
-                      promoAdImages: draftPromoImages,
-                      promoAdSoundEnabled: isAdSoundEnabled,
-                      promoAdSoundPreset: activePromoSoundPreset,
-                      promoAdAudioDataUrl: customPromoAudioUrl,
-                      promoAdAudioName: customPromoAudioName,
-                    });
+                    await onSaveSettings(nextPayload);
+                    promoDirtyRef.current = false;
+                    setPromoDirty(false);
+                    setPromoSyncKey((k) => k + 1);
                     setPromoAdSavedToast(true);
                     setTimeout(() => setPromoAdSavedToast(false), 3200);
                   } finally {
@@ -5932,13 +6043,27 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 {/* Header + Enable & Auto-Date Toggles */}
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-4 border-b border-sky-100">
                   <div>
-                    <h3 className="text-base sm:text-lg font-extrabold text-[#06283D] flex items-center gap-2">
+                    <h3 className="text-base sm:text-lg font-extrabold text-[#06283D] flex flex-wrap items-center gap-2">
                       <Sparkles className="w-5 h-5 text-[#D49B2A]" />
                       <span>
                         {lang === 'ar'
                           ? 'إعلان الواجهة الرئيسي (يظهر فور مسح العميل للباركود)'
                           : 'QR-Immediate Promo Ad Spotlight'}
                       </span>
+                      {savingPromoAd ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-100 text-[#0B4F6C] text-[10px] font-bold">
+                          {lang === 'ar' ? 'جارٍ الحفظ...' : 'Saving...'}
+                        </span>
+                      ) : promoDirty ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold">
+                          {lang === 'ar' ? 'تغييرات غير محفوظة' : 'Unsaved changes'}
+                        </span>
+                      ) : promoAdSavedToast ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold">
+                          <CheckCircle2 className="w-3 h-3" />
+                          <span>{lang === 'ar' ? 'تم الحفظ والمزامنة' : 'Saved & synced'}</span>
+                        </span>
+                      ) : null}
                     </h3>
                     <p className="text-xs text-slate-500 mt-0.5">
                       {lang === 'ar'
@@ -5949,10 +6074,31 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
                   <div className="flex flex-wrap items-center gap-2">
                     <button
+                      type="submit"
+                      disabled={savingPromoAd || uploadingPromoImgs || uploadingPromoAudio}
+                      className={`min-h-[40px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border cursor-pointer transition-colors disabled:opacity-55 ${
+                        promoDirty
+                          ? 'bg-[#0B4F6C] border-[#06283D] text-white'
+                          : 'bg-[#F4FAFC] border-sky-200 text-[#0B4F6C] hover:bg-sky-100'
+                      }`}
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      <span>
+                        {savingPromoAd
+                          ? lang === 'ar'
+                            ? 'حفظ...'
+                            : 'Saving...'
+                          : lang === 'ar'
+                            ? 'حفظ'
+                            : 'Save'}
+                      </span>
+                    </button>
+                    <button
                       type="button"
-                      onClick={() =>
-                        setSettingsDraft({ ...settingsDraft, promoAdEnabled: !isAdEnabled })
-                      }
+                      onClick={() => {
+                        markPromoDirty();
+                        setSettingsDraft({ ...settingsDraft, promoAdEnabled: !isAdEnabled });
+                      }}
                       className={`min-h-[40px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border cursor-pointer transition-colors ${
                         isAdEnabled
                           ? 'bg-emerald-600 border-emerald-700 text-white'
@@ -6133,62 +6279,94 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   )}
                 </div>
 
-                {/* Ad Title & Definition Inputs */}
+                {/* Ad Title & Definition Inputs (IME-safe uncontrolled fields) */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
-                    <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                    <label
+                      htmlFor="promo-title-ar"
+                      className="text-[11px] font-bold text-slate-600 block mb-1"
+                    >
                       {lang === 'ar' ? 'عنوان الإعلان (عربي)' : 'Ad Headline (Arabic)'}
                     </label>
-                    <input
+                    <ImeSafeInput
+                      key="promo-title-ar"
+                      id="promo-title-ar"
+                      name="promoAdTitleAr"
                       type="text"
+                      dir="rtl"
+                      lang="ar"
                       maxLength={120}
                       value={settingsDraft.promoAdTitleAr ?? DEFAULT_PROMO_AD.titleAr}
-                      onChange={(e) =>
-                        setSettingsDraft({ ...settingsDraft, promoAdTitleAr: e.target.value })
-                      }
-                      className="w-full min-h-[42px] px-3.5 rounded-xl border border-sky-200 text-xs sm:text-sm"
+                      syncKey={promoSyncKey}
+                      onDirty={markPromoDirty}
+                      onCommit={(val) => commitPromoField('promoAdTitleAr', val)}
+                      className="w-full min-h-[42px] px-3.5 rounded-xl border border-sky-200 text-xs sm:text-sm text-right"
                     />
                   </div>
                   <div>
-                    <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                    <label
+                      htmlFor="promo-title-en"
+                      className="text-[11px] font-bold text-slate-600 block mb-1"
+                    >
                       {lang === 'ar' ? 'عنوان الإعلان (إنجليزي)' : 'Ad Headline (English)'}
                     </label>
-                    <input
+                    <ImeSafeInput
+                      key="promo-title-en"
+                      id="promo-title-en"
+                      name="promoAdTitleEn"
                       type="text"
+                      dir="ltr"
+                      lang="en"
                       maxLength={120}
                       value={settingsDraft.promoAdTitleEn ?? DEFAULT_PROMO_AD.titleEn}
-                      onChange={(e) =>
-                        setSettingsDraft({ ...settingsDraft, promoAdTitleEn: e.target.value })
-                      }
-                      className="w-full min-h-[42px] px-3.5 rounded-xl border border-sky-200 text-xs sm:text-sm"
+                      syncKey={promoSyncKey}
+                      onDirty={markPromoDirty}
+                      onCommit={(val) => commitPromoField('promoAdTitleEn', val)}
+                      className="w-full min-h-[42px] px-3.5 rounded-xl border border-sky-200 text-xs sm:text-sm text-left"
                     />
                   </div>
                   <div>
-                    <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                    <label
+                      htmlFor="promo-desc-ar"
+                      className="text-[11px] font-bold text-slate-600 block mb-1"
+                    >
                       {lang === 'ar' ? 'تعريف / وصف الإعلان (عربي)' : 'Ad Description (Arabic)'}
                     </label>
-                    <textarea
+                    <ImeSafeTextarea
+                      key="promo-desc-ar"
+                      id="promo-desc-ar"
+                      name="promoAdDescAr"
+                      dir="rtl"
+                      lang="ar"
                       rows={3}
                       maxLength={400}
                       value={settingsDraft.promoAdDescAr ?? DEFAULT_PROMO_AD.descAr}
-                      onChange={(e) =>
-                        setSettingsDraft({ ...settingsDraft, promoAdDescAr: e.target.value })
-                      }
-                      className="w-full p-3 rounded-xl border border-sky-200 text-xs sm:text-sm leading-relaxed"
+                      syncKey={promoSyncKey}
+                      onDirty={markPromoDirty}
+                      onCommit={(val) => commitPromoField('promoAdDescAr', val)}
+                      className="w-full p-3 rounded-xl border border-sky-200 text-xs sm:text-sm leading-relaxed text-right"
                     />
                   </div>
                   <div>
-                    <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                    <label
+                      htmlFor="promo-desc-en"
+                      className="text-[11px] font-bold text-slate-600 block mb-1"
+                    >
                       {lang === 'ar' ? 'تعريف / وصف الإعلان (إنجليزي)' : 'Ad Description (English)'}
                     </label>
-                    <textarea
+                    <ImeSafeTextarea
+                      key="promo-desc-en"
+                      id="promo-desc-en"
+                      name="promoAdDescEn"
+                      dir="ltr"
+                      lang="en"
                       rows={3}
                       maxLength={400}
                       value={settingsDraft.promoAdDescEn ?? DEFAULT_PROMO_AD.descEn}
-                      onChange={(e) =>
-                        setSettingsDraft({ ...settingsDraft, promoAdDescEn: e.target.value })
-                      }
-                      className="w-full p-3 rounded-xl border border-sky-200 text-xs sm:text-sm leading-relaxed"
+                      syncKey={promoSyncKey}
+                      onDirty={markPromoDirty}
+                      onCommit={(val) => commitPromoField('promoAdDescEn', val)}
+                      className="w-full p-3 rounded-xl border border-sky-200 text-xs sm:text-sm leading-relaxed text-left"
                     />
                   </div>
                 </div>
@@ -6203,9 +6381,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     </label>
                     <select
                       value={settingsDraft.promoAdCategoryId || 'hot_drinks'}
-                      onChange={(e) =>
-                        setSettingsDraft({ ...settingsDraft, promoAdCategoryId: e.target.value })
-                      }
+                      onChange={(e) => {
+                        markPromoDirty();
+                        setSettingsDraft({ ...settingsDraft, promoAdCategoryId: e.target.value });
+                      }}
                       className="w-full min-h-[42px] px-3 rounded-xl border border-sky-200 text-xs sm:text-sm font-semibold bg-white"
                     >
                       <option value="all">
@@ -6240,65 +6419,89 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   <div className="p-4 rounded-xl bg-[#F4FAFC] border border-sky-100 grid grid-cols-1 md:grid-cols-3 gap-3">
                     <div className="space-y-2">
                       <div className="text-[11px] font-bold text-[#06283D]">Français (FR)</div>
-                      <input
+                      <ImeSafeInput
+                        key="promo-title-fr"
+                        name="promoAdTitleFr"
                         type="text"
+                        dir="ltr"
+                        lang="fr"
                         maxLength={120}
                         value={settingsDraft.promoAdTitleFr ?? DEFAULT_PROMO_AD.titleFr}
-                        onChange={(e) =>
-                          setSettingsDraft({ ...settingsDraft, promoAdTitleFr: e.target.value })
-                        }
-                        className="w-full min-h-[38px] px-3 rounded-lg border border-sky-200 bg-white text-xs"
+                        syncKey={promoSyncKey}
+                        onDirty={markPromoDirty}
+                        onCommit={(val) => commitPromoField('promoAdTitleFr', val)}
+                        className="w-full min-h-[38px] px-3 rounded-lg border border-sky-200 bg-white text-xs text-left"
                       />
-                      <textarea
+                      <ImeSafeTextarea
+                        key="promo-desc-fr"
+                        name="promoAdDescFr"
+                        dir="ltr"
+                        lang="fr"
                         rows={2}
                         maxLength={400}
                         value={settingsDraft.promoAdDescFr ?? DEFAULT_PROMO_AD.descFr}
-                        onChange={(e) =>
-                          setSettingsDraft({ ...settingsDraft, promoAdDescFr: e.target.value })
-                        }
-                        className="w-full p-2.5 rounded-lg border border-sky-200 bg-white text-xs"
+                        syncKey={promoSyncKey}
+                        onDirty={markPromoDirty}
+                        onCommit={(val) => commitPromoField('promoAdDescFr', val)}
+                        className="w-full p-2.5 rounded-lg border border-sky-200 bg-white text-xs text-left"
                       />
                     </div>
                     <div className="space-y-2">
                       <div className="text-[11px] font-bold text-[#06283D]">Deutsch (DE)</div>
-                      <input
+                      <ImeSafeInput
+                        key="promo-title-de"
+                        name="promoAdTitleDe"
                         type="text"
+                        dir="ltr"
+                        lang="de"
                         maxLength={120}
                         value={settingsDraft.promoAdTitleDe ?? DEFAULT_PROMO_AD.titleDe}
-                        onChange={(e) =>
-                          setSettingsDraft({ ...settingsDraft, promoAdTitleDe: e.target.value })
-                        }
-                        className="w-full min-h-[38px] px-3 rounded-lg border border-sky-200 bg-white text-xs"
+                        syncKey={promoSyncKey}
+                        onDirty={markPromoDirty}
+                        onCommit={(val) => commitPromoField('promoAdTitleDe', val)}
+                        className="w-full min-h-[38px] px-3 rounded-lg border border-sky-200 bg-white text-xs text-left"
                       />
-                      <textarea
+                      <ImeSafeTextarea
+                        key="promo-desc-de"
+                        name="promoAdDescDe"
+                        dir="ltr"
+                        lang="de"
                         rows={2}
                         maxLength={400}
                         value={settingsDraft.promoAdDescDe ?? DEFAULT_PROMO_AD.descDe}
-                        onChange={(e) =>
-                          setSettingsDraft({ ...settingsDraft, promoAdDescDe: e.target.value })
-                        }
-                        className="w-full p-2.5 rounded-lg border border-sky-200 bg-white text-xs"
+                        syncKey={promoSyncKey}
+                        onDirty={markPromoDirty}
+                        onCommit={(val) => commitPromoField('promoAdDescDe', val)}
+                        className="w-full p-2.5 rounded-lg border border-sky-200 bg-white text-xs text-left"
                       />
                     </div>
                     <div className="space-y-2">
                       <div className="text-[11px] font-bold text-[#06283D]">Русский (RU)</div>
-                      <input
+                      <ImeSafeInput
+                        key="promo-title-ru"
+                        name="promoAdTitleRu"
                         type="text"
+                        dir="ltr"
+                        lang="ru"
                         maxLength={120}
                         value={settingsDraft.promoAdTitleRu ?? DEFAULT_PROMO_AD.titleRu}
-                        onChange={(e) =>
-                          setSettingsDraft({ ...settingsDraft, promoAdTitleRu: e.target.value })
-                        }
-                        className="w-full min-h-[38px] px-3 rounded-lg border border-sky-200 bg-white text-xs"
+                        syncKey={promoSyncKey}
+                        onDirty={markPromoDirty}
+                        onCommit={(val) => commitPromoField('promoAdTitleRu', val)}
+                        className="w-full min-h-[38px] px-3 rounded-lg border border-sky-200 bg-white text-xs text-left"
                       />
-                      <textarea
+                      <ImeSafeTextarea
+                        key="promo-desc-ru"
+                        name="promoAdDescRu"
+                        dir="ltr"
+                        lang="ru"
                         rows={2}
                         maxLength={400}
                         value={settingsDraft.promoAdDescRu ?? DEFAULT_PROMO_AD.descRu}
-                        onChange={(e) =>
-                          setSettingsDraft({ ...settingsDraft, promoAdDescRu: e.target.value })
-                        }
-                        className="w-full p-2.5 rounded-lg border border-sky-200 bg-white text-xs"
+                        syncKey={promoSyncKey}
+                        onDirty={markPromoDirty}
+                        onCommit={(val) => commitPromoField('promoAdDescRu', val)}
+                        className="w-full p-2.5 rounded-lg border border-sky-200 bg-white text-xs text-left"
                       />
                     </div>
                   </div>
@@ -6811,6 +7014,13 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           : 'Save & Publish Ad'}
                     </span>
                   </button>
+                  {promoDirty && !savingPromoAd && (
+                    <span className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-1.5">
+                      {lang === 'ar'
+                        ? 'تغييرات غير محفوظة — اضغط حفظ للمزامنة'
+                        : 'Unsaved changes — tap Save to sync'}
+                    </span>
+                  )}
                   {promoAdSavedToast && (
                     <span className="text-xs font-bold text-emerald-700 inline-flex items-center gap-1.5">
                       <CheckCircle2 className="w-4 h-4" />
@@ -6830,9 +7040,24 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           <form
             onSubmit={async (e) => {
               e.preventDefault();
+              const form = e.currentTarget;
+              const titleNode = form.elements.namedItem('todaysOffersTitle');
+              const subtitleNode = form.elements.namedItem('todaysOffersSubtitle');
+              const nextSettings: CafeSettings = {
+                ...settingsDraft,
+                todaysOffersTitle:
+                  titleNode instanceof HTMLInputElement
+                    ? titleNode.value
+                    : settingsDraft.todaysOffersTitle,
+                todaysOffersSubtitle:
+                  subtitleNode instanceof HTMLInputElement
+                    ? subtitleNode.value
+                    : settingsDraft.todaysOffersSubtitle,
+              };
+              setSettingsDraft(nextSettings);
               setSavingSettings(true);
               try {
-                await onSaveSettings(settingsDraft);
+                await onSaveSettings(nextSettings);
                 setSettingsSavedMsg(true);
                 setTimeout(() => setSettingsSavedMsg(false), 3000);
               } finally {
@@ -6850,13 +7075,16 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 <label className="text-[11px] font-semibold text-slate-600 block mb-1">
                   {t.todaysOffersTitleInput}
                 </label>
-                <input
+                <ImeSafeInput
+                  key="todays-offers-title"
+                  name="todaysOffersTitle"
                   type="text"
+                  dir="auto"
                   maxLength={100}
                   placeholder={t.todaysOffersTitle}
                   value={settingsDraft.todaysOffersTitle || ''}
-                  onChange={(e) =>
-                    setSettingsDraft({ ...settingsDraft, todaysOffersTitle: e.target.value })
+                  onCommit={(val) =>
+                    setSettingsDraft((prev) => ({ ...prev, todaysOffersTitle: val }))
                   }
                   className="w-full min-h-[42px] px-3.5 rounded-xl border border-sky-200 text-xs sm:text-sm"
                 />
@@ -6865,13 +7093,16 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 <label className="text-[11px] font-semibold text-slate-600 block mb-1">
                   {t.todaysOffersSubtitleInput}
                 </label>
-                <input
+                <ImeSafeInput
+                  key="todays-offers-subtitle"
+                  name="todaysOffersSubtitle"
                   type="text"
+                  dir="auto"
                   maxLength={160}
                   placeholder={t.todaysOffersSub}
                   value={settingsDraft.todaysOffersSubtitle || ''}
-                  onChange={(e) =>
-                    setSettingsDraft({ ...settingsDraft, todaysOffersSubtitle: e.target.value })
+                  onCommit={(val) =>
+                    setSettingsDraft((prev) => ({ ...prev, todaysOffersSubtitle: val }))
                   }
                   className="w-full min-h-[42px] px-3.5 rounded-xl border border-sky-200 text-xs sm:text-sm"
                 />
@@ -10237,7 +10468,13 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             <div className="flex items-center justify-between border-b border-sky-100 pb-3">
               <div>
                 <h3 className="text-base font-bold text-[#06283D]">{t.editPrice}</h3>
-                <p className="text-xs text-slate-500">{getItemName(quickPriceItem, lang)}</p>
+                <p className="text-xs text-slate-500">
+                  {getFullProductName(
+                    quickPriceItem,
+                    categories.find((c) => c.id === quickPriceItem.categoryId),
+                    lang
+                  )}
+                </p>
               </div>
               <button
                 type="button"
@@ -10550,7 +10787,12 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   <option value="">+ {t.addMenuItem}...</option>
                   {items.map((m) => (
                     <option key={m.id} value={m.id}>
-                      {getItemName(m, lang)} ({m.priceEgp} EGP)
+                      {getFullProductName(
+                        m,
+                        categories.find((c) => c.id === m.categoryId),
+                        lang
+                      )}{' '}
+                      ({m.priceEgp} EGP)
                     </option>
                   ))}
                 </select>
@@ -10567,7 +10809,16 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           : found.priceEgp;
                     const nextItems: OrderItem[] = [
                       ...editingOrder.items,
-                      { itemId: found.id, name: getItemName(found, lang), qty: 1, unitPrice: price },
+                      {
+                        itemId: found.id,
+                        name: getFullProductName(
+                          found,
+                          categories.find((c) => c.id === found.categoryId),
+                          lang
+                        ),
+                        qty: 1,
+                        unitPrice: price,
+                      },
                     ];
                     setEditingOrder(recalculateOrderDraft({ ...editingOrder, items: nextItems }));
                     setAddLineItemId('');

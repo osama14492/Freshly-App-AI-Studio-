@@ -53,8 +53,9 @@ import { formatMoney, getAllCurrencyEquivalents, getItemPriceInCurrency } from '
 import {
   getCategoryName,
   getDealTitle,
+  getFullProductName,
   getItemDesc,
-  getItemName,
+  getOrderLineDisplayName,
   getPromoAdDesc,
   getPromoAdImages,
   getPromoAdTitle,
@@ -270,7 +271,11 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
     return items.filter((item) => {
       if (selectedCategory !== 'all' && item.categoryId !== selectedCategory) return false;
       if (!q) return true;
-      const localizedName = getItemName(item, lang).toLowerCase();
+      const localizedName = getFullProductName(
+        item,
+        categories.find((c) => c.id === item.categoryId),
+        lang
+      ).toLowerCase();
       const localizedDesc = getItemDesc(item, lang).toLowerCase();
       return (
         localizedName.includes(q) ||
@@ -279,7 +284,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
         item.nameAr.toLowerCase().includes(q)
       );
     });
-  }, [items, selectedCategory, searchQuery, lang]);
+  }, [items, categories, selectedCategory, searchQuery, lang]);
 
   const groupedCategories = useMemo(() => {
     return sortCategoriesByPriority(categories)
@@ -691,7 +696,11 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
         const snapshot = {
           items: cart.map((entry) => ({
             itemId: entry.item.id,
-            name: getItemName(entry.item, lang),
+            name: getFullProductName(
+              entry.item,
+              categories.find((c) => c.id === entry.item.categoryId),
+              lang
+            ),
             qty: entry.qty,
           })),
           tableNumber: cleanRoom,
@@ -769,9 +778,10 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
     const unitPrice = getItemPriceInCurrency(item, currency, settings);
     const qty = cartQtyMap[item.id] || 0;
     const isAdded = addedFeedbackId === item.id;
-    const cat = opts?.showCategory ? categories.find((c) => c.id === item.categoryId) : undefined;
-    const fullName = getItemName(item, lang);
-    const shortName = getShortDrinkTitle(fullName);
+    const itemCat = categories.find((c) => c.id === item.categoryId);
+    const cat = opts?.showCategory ? itemCat : undefined;
+    const fullName = getFullProductName(item, itemCat, lang);
+    const shortName = fullName;
 
     const widthClass = opts?.compact
       ? 'w-[116px] sm:w-[138px] shrink-0 snap-start'
@@ -856,7 +866,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                 {getCategoryName(cat, lang)}
               </div>
             )}
-            <h3 className={`text-[11px] sm:text-xs font-bold leading-snug ${theme.primaryTextClass} line-clamp-1`}>
+            <h3 className={`text-[11px] sm:text-xs font-bold leading-snug ${theme.primaryTextClass} line-clamp-2 min-h-[2.4em]`}>
               {shortName}
             </h3>
           </button>
@@ -1104,7 +1114,10 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                 .filter((x): x is { item: MenuItem; qty: number } => Boolean(x));
               if (matchedEntries.length === 0) return null;
               const summaryText = matchedEntries
-                .map((e) => `${e.qty}× ${getShortDrinkTitle(getItemName(e.item, lang))}`)
+                .map((e) => {
+                  const eCat = categories.find((c) => c.id === e.item.categoryId);
+                  return `${e.qty}× ${getFullProductName(e.item, eCat, lang)}`;
+                })
                 .join(' · ');
               return (
                 <div className="rounded-2xl border border-[#05384C]/20 bg-white px-4 py-3 flex items-center justify-between gap-3 shadow-2xs">
@@ -2018,7 +2031,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                       {activeOrder.items.map((it, i) => (
                         <div key={`${it.itemId}_${i}`} className="flex items-center justify-between text-sm">
                           <span className="text-slate-700">
-                            {it.qty} × {it.name}
+                            {it.qty} × {getOrderLineDisplayName(it, items, categories, lang)}
                           </span>
                           <span className={`font-semibold tabular-nums ${theme.primaryTextClass}`}>
                             {formatMoney(it.unitPrice * it.qty, activeOrder.currency, lang)}
@@ -2243,7 +2256,11 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
               {selectedItem.imageUrl && !failedImages[selectedItem.id] ? (
                 <img
                   src={resolveAssetUrl(selectedItem.imageUrl, selectedItem.id)}
-                  alt={getItemName(selectedItem, lang)}
+                  alt={getFullProductName(
+                    selectedItem,
+                    categories.find((c) => c.id === selectedItem.categoryId),
+                    lang
+                  )}
                   referrerPolicy="no-referrer"
                   onError={() =>
                     setFailedImages((prev) => (prev[selectedItem.id] ? prev : { ...prev, [selectedItem.id]: true }))
@@ -2253,7 +2270,13 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
               ) : (
                 <div className={`w-full h-full flex flex-col items-center justify-center ${theme.primaryTextClass} opacity-60 gap-2`}>
                   <Waves className="w-10 h-10" />
-                  <span className="text-sm font-bold">{getItemName(selectedItem, lang)}</span>
+                  <span className="text-sm font-bold">
+                    {getFullProductName(
+                      selectedItem,
+                      categories.find((c) => c.id === selectedItem.categoryId),
+                      lang
+                    )}
+                  </span>
                 </div>
               )}
               <button
@@ -2269,7 +2292,13 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
             <div className="p-5 sm:p-6 overflow-y-auto space-y-6">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
-                  <h3 className={`text-xl font-bold ${theme.primaryTextClass}`}>{getItemName(selectedItem, lang)}</h3>
+                  <h3 className={`text-xl font-bold ${theme.primaryTextClass}`}>
+                    {getFullProductName(
+                      selectedItem,
+                      categories.find((c) => c.id === selectedItem.categoryId),
+                      lang
+                    )}
+                  </h3>
                   <p className="mt-1.5 text-sm text-slate-600">{getItemDesc(selectedItem, lang)}</p>
                   <div className="mt-2 text-xs text-slate-500 tabular-nums">
                     {selectedItem.prepMinutes} {t.prepMins} · {selectedItem.calories} {t.caloriesLabel}
@@ -2419,7 +2448,11 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                         >
                           <div className="min-w-0 flex-1">
                             <div className="text-sm font-semibold text-[#05384C] truncate">
-                              {getItemName(entry.item, lang)}
+                              {getFullProductName(
+                                entry.item,
+                                categories.find((c) => c.id === entry.item.categoryId),
+                                lang
+                              )}
                             </div>
                             <div className="text-xs text-slate-500 tabular-nums">
                               {formatMoney(p, currency, lang)}
@@ -2909,6 +2942,8 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
         onLookupOrder={onLookupOrder}
         onRefreshOrder={onRefreshActiveOrder}
         roomLabel={t.roomLabel}
+        items={items}
+        categories={categories}
       />
     </div>
   );

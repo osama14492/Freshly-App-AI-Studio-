@@ -41,7 +41,7 @@ import {
 import { TRANSLATIONS } from '../i18n/translations';
 import { CATEGORY_THUMBNAILS, YACHT_HERO_IMAGE_PATH } from '../data/seedData';
 import { formatMoney, getAllCurrencyEquivalents, getItemPriceInCurrency } from '../utils/currency';
-import { getCategoryName, getItemName, resolveAssetUrl, stripCategoryPrefix } from './LocalizedHelper';
+import { getCategoryName, getFullProductName, resolveAssetUrl } from './LocalizedHelper';
 import { CoastalLogo } from './CoastalLogo';
 import { sortCategoriesByPriority } from '../utils/menuExperienceConfig';
 import { getAppTheme } from '../constants/themes';
@@ -198,7 +198,13 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
       if (!it.available) return false;
       if (q) {
         return (
-          getItemName(it, lang).toLowerCase().includes(q) ||
+          getFullProductName(
+            it,
+            categories.find((c) => c.id === it.categoryId),
+            lang
+          )
+            .toLowerCase()
+            .includes(q) ||
           it.nameEn.toLowerCase().includes(q) ||
           it.nameAr.toLowerCase().includes(q)
         );
@@ -207,7 +213,7 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
       if (selectedCat === 'offers') return it.featured;
       return it.categoryId === selectedCat;
     });
-  }, [items, selectedCat, searchQuery, lang]);
+  }, [items, categories, selectedCat, searchQuery, lang]);
 
   const fallbackOffers = useMemo(() => {
     if (selectedCat === 'offers' && visibleItems.length === 0) {
@@ -296,7 +302,11 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
       const created = await onCompleteOrder({
         items: cart.map((line) => ({
           itemId: line.item.id,
-          name: getItemName(line.item, lang),
+          name: getFullProductName(
+            line.item,
+            categories.find((c) => c.id === line.item.categoryId),
+            lang
+          ),
           qty: line.qty,
           unitPrice: getEffectiveUnitPrice(line.item),
         })),
@@ -437,7 +447,11 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
         customerAlias: 'POS Guest',
         items: cart.map((line) => ({
           itemId: line.item.id,
-          name: getItemName(line.item, lang),
+          name: getFullProductName(
+            line.item,
+            categories.find((c) => c.id === line.item.categoryId),
+            lang
+          ),
           qty: line.qty,
           unitPrice: getEffectiveUnitPrice(line.item),
         })),
@@ -777,8 +791,12 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
             {fallbackOffers.map((item) => {
               const price = getEffectiveUnitPrice(item);
               const inCart = cart.find((l) => l.item.id === item.id);
-              const fullName = getItemName(item, lang);
-              const cleanName = stripCategoryPrefix(fullName);
+              const fullName = getFullProductName(
+                item,
+                categories.find((c) => c.id === item.categoryId),
+                lang
+              );
+              const cleanName = fullName;
               return (
                 <button
                   key={item.id}
@@ -878,12 +896,20 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
                     <div className="grid grid-cols-12 items-center gap-1">
                       <div className="col-span-5 flex items-center gap-2 min-w-0">
                         <img
-                          src={resolveAssetUrl(line.item.imageUrl)}
-                          alt={getItemName(line.item, lang)}
+                          src={resolveAssetUrl(line.item.imageUrl, line.item.id)}
+                          alt={getFullProductName(
+                            line.item,
+                            categories.find((c) => c.id === line.item.categoryId),
+                            lang
+                          )}
                           className="w-8 h-8 rounded-lg object-cover shrink-0 border border-slate-200"
                         />
-                        <span className={`font-bold ${theme.primaryTextClass} truncate`}>
-                          {getItemName(line.item, lang)}
+                        <span className={`font-bold ${theme.primaryTextClass} line-clamp-2 leading-tight`}>
+                          {getFullProductName(
+                            line.item,
+                            categories.find((c) => c.id === line.item.categoryId),
+                            lang
+                          )}
                         </span>
                       </div>
 

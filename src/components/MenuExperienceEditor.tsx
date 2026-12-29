@@ -18,7 +18,8 @@ import {
   MenuExperienceConfig,
   normalizeMenuExperience,
 } from '../utils/menuExperienceConfig';
-import { getCategoryName, getItemName } from './LocalizedHelper';
+import { getCategoryName, getFullProductName } from './LocalizedHelper';
+import { ImeSafeInput } from './ImeSafeInput';
 
 interface MenuExperienceEditorProps {
   lang: Language;
@@ -322,13 +323,18 @@ export const MenuExperienceEditor: React.FC<MenuExperienceEditorProps> = ({
             <div className="space-y-2">
               {draft.ticker.messages.map((msg, idx) => (
                 <div key={`tm-${idx}`} className="flex items-center gap-2">
-                  <input
+                  <ImeSafeInput
+                    key={`tm-input-${idx}`}
                     type="text"
                     dir={editLang === 'ar' ? 'rtl' : 'ltr'}
+                    lang={editLang}
+                    syncKey={editLang}
                     value={msg[editLang] || ''}
-                    onChange={(e) => updateTickerMsg(idx, editLang, e.target.value)}
+                    onCommit={(val) => updateTickerMsg(idx, editLang, val)}
                     placeholder={`Ticker message (${editLang.toUpperCase()})`}
-                    className="flex-1 min-h-[38px] px-3 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm"
+                    className={`flex-1 min-h-[38px] px-3 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm ${
+                      editLang === 'ar' ? 'text-right' : 'text-left'
+                    }`}
                   />
                   {draft.ticker.messages.length > 1 && (
                     <button
@@ -447,12 +453,17 @@ export const MenuExperienceEditor: React.FC<MenuExperienceEditorProps> = ({
                     <label className="text-[10px] font-bold text-slate-500">
                       {isAr ? `العنوان (${editLang.toUpperCase()})` : `Title (${editLang.toUpperCase()})`}
                     </label>
-                    <input
+                    <ImeSafeInput
+                      key={`bnr-title-${bnr.id}`}
                       type="text"
                       dir={editLang === 'ar' ? 'rtl' : 'ltr'}
+                      lang={editLang}
+                      syncKey={editLang}
                       value={bnr.title[editLang] || ''}
-                      onChange={(e) => updateBannerTitle(idx, editLang, e.target.value)}
-                      className="w-full min-h-[34px] px-2.5 rounded-lg border border-slate-200 text-xs"
+                      onCommit={(val) => updateBannerTitle(idx, editLang, val)}
+                      className={`w-full min-h-[34px] px-2.5 rounded-lg border border-slate-200 text-xs ${
+                        editLang === 'ar' ? 'text-right' : 'text-left'
+                      }`}
                     />
                   </div>
                   <div className="md:col-span-2 space-y-1">
@@ -496,7 +507,11 @@ export const MenuExperienceEditor: React.FC<MenuExperienceEditorProps> = ({
                       >
                         {items.map((it) => (
                           <option key={it.id} value={it.id}>
-                            {getItemName(it, lang)}
+                            {getFullProductName(
+                              it,
+                              categories.find((c) => c.id === it.categoryId),
+                              lang
+                            )}
                           </option>
                         ))}
                       </select>
