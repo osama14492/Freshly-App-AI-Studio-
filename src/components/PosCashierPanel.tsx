@@ -522,10 +522,10 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
                 LCJ DRINKS
               </div>
               <div
-                className="text-[9px] font-bold tracking-[0.12em] uppercase"
+                className="text-[8.5px] sm:text-[9px] font-bold tracking-[0.08em] uppercase leading-tight"
                 style={{ color: theme.accentLightHex }}
               >
-                Premium Beverages
+                PREMIUM BEVERAGES &amp; REFRESHMENT CO.
               </div>
             </div>
           </div>

@@ -1,6 +1,6 @@
 // Background Notification & Push Handler for LCJ DRINKS Service Worker
-const SW_REVISION = '2026-12-29-lcj-1';
-const ACTIVE_IMAGE_CACHE = 'lcj-drinks-images-v1';
+const SW_REVISION = '2026-12-29-lcj-2';
+const ACTIVE_IMAGE_CACHE = 'lcj-drinks-images-v2';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
@@ -14,11 +14,12 @@ self.addEventListener('activate', (event) => {
         await Promise.all(
           cacheNames
             .filter((name) => {
-              if (name === ACTIVE_IMAGE_CACHE || name.includes('lcj-drinks-menu-v1')) return false;
+              if (name === ACTIVE_IMAGE_CACHE || name.includes('lcj-drinks-menu-v2')) return false;
               return (
                 name.includes('freshly') ||
                 name.includes('celiano') ||
                 name.includes('lcj-drinks-images') ||
+                name.includes('lcj-drinks-menu') ||
                 name.includes('workbox-precache')
               );
             })

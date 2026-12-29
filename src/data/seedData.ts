@@ -61,7 +61,7 @@ export const DEFAULT_PROMO_AD = {
 
 export const DEFAULT_SETTINGS: CafeSettings = {
   cafeName: 'LCJ DRINKS',
-  tagline: 'Premium Beverages & Refreshment Co.',
+  tagline: 'PREMIUM BEVERAGES & REFRESHMENT CO.',
   logoPalette: 'aegean',
   appTheme: 'coastal_gold',
   defaultCurrency: 'EGP',
@@ -71,7 +71,7 @@ export const DEFAULT_SETTINGS: CafeSettings = {
   serviceFeePercent: 0,
   tableCount: 20,
   thermalWidth: '80mm',
-  receiptFooter: 'LCJ DRINKS · Premium Beverages & Refreshment Co.',
+  receiptFooter: 'LCJ DRINKS · PREMIUM BEVERAGES & REFRESHMENT CO.',
   soundAlertsEnabled: true,
   showContactDetails: true,
   orderAlertTone: 'maritime_bell',

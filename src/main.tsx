@@ -13,10 +13,15 @@ function cleanupStaleDevServiceWorkers() {
           Promise.all(
             names
               .filter((n) => {
-                if (n.includes('lcj-drinks-images-v1') || n.includes('lcj-drinks-menu-v1')) {
+                if (n.includes('lcj-drinks-images-v2') || n.includes('lcj-drinks-menu-v2')) {
                   return false;
                 }
-                return n.includes('freshly') || n.includes('celiano');
+                return (
+                  n.includes('freshly') ||
+                  n.includes('celiano') ||
+                  n.includes('lcj-drinks-images-v1') ||
+                  n.includes('lcj-drinks-menu-v1')
+                );
               })
               .map((n) => window.caches.delete(n))
           )

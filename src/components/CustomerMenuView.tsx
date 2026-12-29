@@ -1446,13 +1446,13 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                               >
                                 LCJ DRINKS
                               </div>
-                              <div className="text-[9px] font-bold tracking-[0.12em] uppercase text-[#FCE588] mt-0.5">
-                                Premium Beverages
+                              <div className="text-[8.5px] sm:text-[9px] font-bold tracking-[0.08em] uppercase text-[#FCE588] mt-0.5 leading-tight">
+                                PREMIUM BEVERAGES &amp; REFRESHMENT CO.
                               </div>
                             </div>
                           </div>
                           <p className="text-xs sm:text-sm text-white/90 font-semibold line-clamp-2">
-                            {settings.tagline || 'Good Drinks... Good Mood'}
+                            {settings.tagline || 'PREMIUM BEVERAGES & REFRESHMENT CO.'}
                           </p>
                           <button
                             type="button"

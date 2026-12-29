@@ -175,7 +175,7 @@ import {
   GatewayRuntimeStatus,
 } from '../utils/paymentGateway';
 
-const GITHUB_APK_WORKFLOW_YAML = `name: Build Updatable Android APK (FRESHLY)
+const GITHUB_APK_WORKFLOW_YAML = `name: Build Updatable Android APK (LCJ DRINKS Admin)
 
 on:
   workflow_dispatch:
@@ -309,7 +309,7 @@ jobs:
               "                        public void onPageFinished(WebView view, String url) {",
               "                            PrintManager printManager = (PrintManager) getSystemService(Context.PRINT_SERVICE);",
               "                            if (printManager != null) {",
-              "                                String safeJob = (jobName != null && !jobName.trim().isEmpty()) ? jobName : \\"FRESHLY_Report\\";",
+              "                                String safeJob = (jobName != null && !jobName.trim().isEmpty()) ? jobName : \\"LCJ_DRINKS_Report\\";",
               "                                PrintDocumentAdapter adapter = view.createPrintDocumentAdapter(safeJob);",
               "                                PrintAttributes.Builder attrBuilder = new PrintAttributes.Builder();",
               "                                if (htmlContent != null && htmlContent.contains(\\"A4 landscape\\")) {",
@@ -558,11 +558,11 @@ jobs:
           if [ "\$USE_RELEASE_SIGNING" = "true" ]; then
             GRADLE_TASK="assembleRelease"
             APK_SRC="app/build/outputs/apk/release/app-release.apk"
-            APK_OUT="../FRESHLY-v\${RUN_NUM}-release-universal.apk"
+            APK_OUT="../LCJ-DRINKS-v\${RUN_NUM}-release-universal.apk"
           else
             GRADLE_TASK="assembleDebug"
             APK_SRC="app/build/outputs/apk/debug/app-debug.apk"
-            APK_OUT="../FRESHLY-v\${RUN_NUM}-debug-universal.apk"
+            APK_OUT="../LCJ-DRINKS-v\${RUN_NUM}-debug-universal.apk"
           fi
 
           BUILD_OK=0
@@ -598,8 +598,8 @@ jobs:
       - name: Upload Updatable APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: FRESHLY-Android-APK-v\${{ github.run_number }}
-          path: FRESHLY-v*-universal.apk
+          name: LCJ-DRINKS-Android-APK-v\${{ github.run_number }}
+          path: LCJ-DRINKS-v*-universal.apk
           retention-days: 90
 
       - name: Publish Direct Download APK to GitHub Releases
@@ -608,10 +608,10 @@ jobs:
           RUN_NUM: \${{ github.run_number }}
         run: |
           VERSION_CODE=\$((RUN_NUM + 1000000))
-          APK_FILE=\$(ls FRESHLY-v*-universal.apk | head -n 1)
+          APK_FILE=\$(ls LCJ-DRINKS-v*-universal.apk | head -n 1)
           if ! gh release create "v1.0.\${RUN_NUM}" "\$APK_FILE" \\
             --target "\${{ github.sha }}" \\
-            --title "FRESHLY v1.0.\${RUN_NUM}" \\
+            --title "LCJ DRINKS v1.0.\${RUN_NUM}" \\
             --notes "Direct APK download (no ZIP needed). versionCode=\${VERSION_CODE}, release_signed=\${USE_RELEASE_SIGNING}." \\
             --latest; then
             echo "⚠️ Release creation skipped (check Repo Settings -> Actions -> Workflow permissions -> Read and write)." >> "\$GITHUB_STEP_SUMMARY"
@@ -1283,7 +1283,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'freshly-apk-config.json';
+    a.download = 'lcj-drinks-apk-config.json';
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -1974,14 +1974,14 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     const link = document.createElement('a');
     link.download =
       qrNetworkTarget === 'lan'
-        ? 'Freshly_LAN_WiFi_Menu_QR.png'
-        : 'Freshly_Premier_Beveridge_Co_Unified_QR.png';
+        ? 'LCJ_DRINKS_LAN_WiFi_Menu_QR.png'
+        : 'LCJ_DRINKS_Unified_QR.png';
     link.href = exportCanvas.toDataURL('image/png');
     link.click();
   };
 
   const buildCurrentReportArtifacts = (now: Date = new Date()) => {
-    const baseName = buildReportTimestampedName(`FRESHLY_Report_${reportPeriod}`, now);
+    const baseName = buildReportTimestampedName(`LCJ_DRINKS_Report_${reportPeriod}`, now);
     const htmlBuild = buildAnalyticsReportHtml({
       settings,
       lang,
@@ -2106,7 +2106,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       const now = new Date();
       const jobName = existingEntry?.filename
         ? existingEntry.filename.replace(/\.html$/i, '')
-        : buildReportTimestampedName(`FRESHLY_Report_${reportPeriod}`, now);
+        : buildReportTimestampedName(`LCJ_DRINKS_Report_${reportPeriod}`, now);
       const htmlToPrint = existingEntry
         ? existingEntry.htmlContent
         : buildCurrentReportArtifacts(now).html;
@@ -2134,7 +2134,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
   const handlePrintShiftZReport = async (shift: ShiftReport) => {
     const now = new Date();
-    const jobName = buildReportTimestampedName(`FRESHLY_ZReport_${shift.shiftNumber}`, now);
+    const jobName = buildReportTimestampedName(`LCJ_DRINKS_ZReport_${shift.shiftNumber}`, now);
     const html = buildShiftZReportHtml({
       shift,
       settings,
@@ -5087,8 +5087,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 </h4>
                 <p className="text-[11px] text-slate-500 mt-1">
                   {lang === 'ar'
-                    ? 'يحفظ التطبيق التقارير في الأرشيف المحلي هنا + يصدرها بملف يحمل تاريخ ووقت الحفظ إلى مجلد التنزيلات (Downloads) أو Documents/FRESHLY-Reports على الهاتف.'
-                    : 'Reports are stored in this local app archive AND exported with a timestamped filename to Downloads or Documents/FRESHLY-Reports.'}
+                    ? 'يحفظ التطبيق التقارير في الأرشيف المحلي هنا + يصدرها بملف يحمل تاريخ ووقت الحفظ إلى مجلد التنزيلات (Downloads) أو Documents/LCJ-DRINKS-Reports على الهاتف.'
+                    : 'Reports are stored in this local app archive AND exported with a timestamped filename to Downloads or Documents/LCJ-DRINKS-Reports.'}
                 </p>
               </div>
             </div>
@@ -5126,7 +5126,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       >
                         <td className="py-2.5 px-3">
                           <div className="font-mono-tabular font-bold text-[#06283D] text-[11px]">
-                            {entry.filename || `${buildReportTimestampedName(`FRESHLY_Report_${entry.period}`, new Date(entry.savedAtIso))}.html`}
+                            {entry.filename || `${buildReportTimestampedName(`LCJ_DRINKS_Report_${entry.period}`, new Date(entry.savedAtIso))}.html`}
                           </div>
                           <div className="text-[10px] text-slate-500">
                             {new Date(entry.savedAtIso).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-US')}
@@ -5166,7 +5166,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                               onClick={async () => {
                                 const fn =
                                   entry.filename ||
-                                  `${buildReportTimestampedName(`FRESHLY_Report_${entry.period}`, new Date(entry.savedAtIso))}.html`;
+                                  `${buildReportTimestampedName(`LCJ_DRINKS_Report_${entry.period}`, new Date(entry.savedAtIso))}.html`;
                                 const res = await exportTextFile(
                                   fn,
                                   entry.htmlContent,
@@ -7308,7 +7308,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   const url = URL.createObjectURL(blob);
                   const a = document.createElement('a');
                   a.href = url;
-                  a.download = `freshly_backup_${Date.now()}.json`;
+                  a.download = `lcj_drinks_backup_${Date.now()}.json`;
                   a.click();
                   URL.revokeObjectURL(url);
                 }}

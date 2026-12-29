@@ -818,16 +818,20 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
           /^(?:freshly|celiano)\s+menu$/i.test(normalizedQrTitle)
             ? 'LCJ DRINKS MENU'
             : formatBrandDisplay(normalizedQrTitle, '');
+        const legacyTaglines = new Set(['', 'Good Drinks... Good Mood']);
         setSettings((prev) => ({
           ...prev,
           ...raw,
           cafeName: legacyNames.has((raw.cafeName || '').trim())
             ? 'LCJ DRINKS'
             : formatBrandDisplay(raw.cafeName, 'LCJ DRINKS'),
+          tagline: legacyTaglines.has((raw.tagline || '').trim())
+            ? 'PREMIUM BEVERAGES & REFRESHMENT CO.'
+            : formatBrandDisplay(raw.tagline, 'PREMIUM BEVERAGES & REFRESHMENT CO.'),
           ...(raw.qrTitle !== undefined ? { qrTitle: nextQrTitle } : {}),
           receiptFooter: legacyFooters.has((raw.receiptFooter || '').trim())
-            ? 'LCJ DRINKS · Premium Beverages & Refreshment Co.'
-            : formatBrandDisplay(raw.receiptFooter, 'LCJ DRINKS · Premium Beverages & Refreshment Co.'),
+            ? 'LCJ DRINKS · PREMIUM BEVERAGES & REFRESHMENT CO.'
+            : formatBrandDisplay(raw.receiptFooter, 'LCJ DRINKS · PREMIUM BEVERAGES & REFRESHMENT CO.'),
           ...(raw.promoAdTitleAr !== undefined ? { promoAdTitleAr: formatBrandDisplay(raw.promoAdTitleAr, '') } : {}),
           ...(raw.promoAdTitleEn !== undefined ? { promoAdTitleEn: formatBrandDisplay(raw.promoAdTitleEn, '') } : {}),
           ...(raw.promoAdTitleFr !== undefined ? { promoAdTitleFr: formatBrandDisplay(raw.promoAdTitleFr, '') } : {}),
@@ -1179,7 +1183,7 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
                   ? (o.createdAt as { toMillis: () => number }).toMillis()
                   : Date.parse(String(o.createdAt || ''));
               if (Number.isFinite(createdMs)) {
-                console.info('[FRESHLY Sync] Cashier received order', o.orderNumber, 'latency:', `${Math.max(0, receivedAtMs - createdMs)}ms`);
+                console.info('[LCJ DRINKS Sync] Cashier received order', o.orderNumber, 'latency:', `${Math.max(0, receivedAtMs - createdMs)}ms`);
               }
               if (o.status === 'pending') {
                 freshIds.push(o.id);
@@ -1223,7 +1227,7 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
     );
 
     const handleOnlineReconnect = () => {
-      console.info('[FRESHLY Sync] Network reconnected — resyncing recent orders');
+      console.info('[LCJ DRINKS Sync] Network reconnected — resyncing recent orders');
       void reconnectFirestoreNetwork().then(() =>
         getDocsFromServer(query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(100)))
           .then((snap) => {
@@ -1411,7 +1415,7 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
           ...ls,
           cafeName: formatBrandDisplay(ls.cafeName, prev.cafeName || 'LCJ DRINKS'),
           ...(ls.receiptFooter !== undefined
-            ? { receiptFooter: formatBrandDisplay(ls.receiptFooter, 'LCJ DRINKS · Premium Beverages & Refreshment Co.') }
+            ? { receiptFooter: formatBrandDisplay(ls.receiptFooter, 'LCJ DRINKS · PREMIUM BEVERAGES & REFRESHMENT CO.') }
             : {}),
           ...(ls.promoAdTitleEn !== undefined ? { promoAdTitleEn: formatBrandDisplay(ls.promoAdTitleEn, '') } : {}),
           ...(ls.promoAdTitleAr !== undefined ? { promoAdTitleAr: formatBrandDisplay(ls.promoAdTitleAr, '') } : {}),
@@ -2268,7 +2272,7 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
     } else {
       try {
         await withNetworkTimeout(setDoc(doc(db, 'orders', orderId), firestorePayload), 8000);
-        console.info('[FRESHLY Sync] Order write ack', orderNumber, 'elapsed:', `${Date.now() - submitStartMs}ms`);
+        console.info('[LCJ DRINKS Sync] Order write ack', orderNumber, 'elapsed:', `${Date.now() - submitStartMs}ms`);
         if (activeLanBase && networkMode !== 'cloud') {
           lanPromise.then((ok) => {
             if (ok && activeLanBase) {

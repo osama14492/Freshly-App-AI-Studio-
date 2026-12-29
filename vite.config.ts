@@ -40,7 +40,7 @@ export default defineConfig(() => {
         manifest: false,
         injectManifest: undefined,
         workbox: {
-          cacheId: 'lcj-drinks-menu-v1',
+          cacheId: 'lcj-drinks-menu-v2',
           cleanupOutdatedCaches: true,
           skipWaiting: true,
           clientsClaim: true,
@@ -60,7 +60,7 @@ export default defineConfig(() => {
               urlPattern: /\/freshly-images\/.*\.(?:webp|png|jpg|jpeg)(?:\?.*)?$/i,
               handler: 'NetworkFirst',
               options: {
-                cacheName: 'lcj-drinks-images-v1',
+                cacheName: 'lcj-drinks-images-v2',
                 networkTimeoutSeconds: 4,
                 expiration: {
                   maxEntries: 220,

@@ -82,7 +82,7 @@ function AdminAppLauncher() {
 
         <div className="flex flex-col items-center text-center space-y-3">
           <img
-            src="/icons/admin-180x180.png?v=lcj1"
+            src="/icons/admin-180x180.png?v=lcj2"
             alt="LCJ DRINKS Admin"
             width={92}
             height={92}
@@ -90,7 +90,10 @@ function AdminAppLauncher() {
           />
           <div>
             <h1 className="font-outfit text-2xl sm:text-3xl font-extrabold tracking-wide text-[#F7D774]">LCJ DRINKS</h1>
-            <p className="text-sm font-bold tracking-wider text-white/95 mt-0.5">
+            <p className="text-[10px] font-bold tracking-[0.1em] uppercase text-[#FCE588] mt-0.5">
+              PREMIUM BEVERAGES &amp; REFRESHMENT CO.
+            </p>
+            <p className="text-sm font-bold tracking-wider text-white/95 mt-1">
               LCJ DRINKS Admin
             </p>
             <p className="text-xs text-sky-100/80 mt-2 leading-relaxed max-w-xs mx-auto">
