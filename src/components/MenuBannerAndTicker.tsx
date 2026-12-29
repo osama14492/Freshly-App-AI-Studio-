@@ -76,7 +76,7 @@ export const MenuBannerAndTicker: React.FC<MenuBannerAndTickerProps> = ({
             color: config.ticker.textColor || '#FFFFFF',
           }}
           role="region"
-          aria-label={lang === 'ar' ? 'إعلانات سيليانو' : 'Celiano Announcements'}
+          aria-label={lang === 'ar' ? 'إعلانات LCJ DRINKS' : 'LCJ DRINKS Announcements'}
           onMouseEnter={() => setTickerPaused(true)}
           onMouseLeave={() => setTickerPaused(false)}
           onTouchStart={() => setTickerPaused(true)}
@@ -118,7 +118,7 @@ export const MenuBannerAndTicker: React.FC<MenuBannerAndTickerProps> = ({
         <div
           className="freshly-marquee-viewport rounded-xl select-none"
           role="region"
-          aria-label={lang === 'ar' ? 'عروض وبانرات سيليانو' : 'Celiano Featured Banners'}
+          aria-label={lang === 'ar' ? 'عروض وبانرات LCJ DRINKS' : 'LCJ DRINKS Featured Banners'}
           onMouseEnter={() => setBannerPaused(true)}
           onMouseLeave={() => setBannerPaused(false)}
           onTouchStart={() => setBannerPaused(true)}
@@ -140,7 +140,7 @@ export const MenuBannerAndTicker: React.FC<MenuBannerAndTickerProps> = ({
                 className="flex items-stretch shrink-0 gap-2.5 pr-2.5"
               >
                 {bannerHalf.map((banner, idx) => {
-                  const title = getLocalizedText(banner.title, lang, 'Celiano');
+                  const title = getLocalizedText(banner.title, lang, 'LCJ DRINKS');
                   const isClickable =
                     banner.linkType !== 'none' && Boolean(banner.linkTarget.trim());
                   return (

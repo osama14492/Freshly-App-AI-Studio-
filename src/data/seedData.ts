@@ -39,15 +39,15 @@ export const DEFAULT_PROMO_AD = {
   titleDe: 'Jetzt ist die Zeit! — Heiße Schokolade & Heißer Matcha',
   titleRu: 'Это время! — Горячий шоколад и горячая матча',
   descAr:
-    'استمتع بمشروباتنا الساخنة الفاخرة المحضّرة طازجاً على طريقتنا الخاصة في سيليانو: هوت شوكليت بالشوكولاتة الفاخرة الغنية أو هوت ماتشا يابانية دافئة تمنحك مزاجاً رائعاً طوال اليوم.',
+    'استمتع بمشروباتنا الساخنة الفاخرة المحضّرة طازجاً على طريقتنا الخاصة في LCJ DRINKS: هوت شوكليت بالشوكولاتة الفاخرة الغنية أو هوت ماتشا يابانية دافئة تمنحك مزاجاً رائعاً طوال اليوم.',
   descEn:
-    'Warm up at Celiano with our crafted luxury hot cups: rich velvety Hot Chocolate or vibrant ceremonial Hot Matcha brewed fresh to order.',
+    'Warm up at LCJ DRINKS with our crafted luxury hot cups: rich velvety Hot Chocolate or vibrant ceremonial Hot Matcha brewed fresh to order.',
   descFr:
-    'Savourez nos boissons chaudes chez Celiano : Chocolat Chaud onctueux au cacao pur ou Matcha Chaud cérémoniel.',
+    'Savourez nos boissons chaudes chez LCJ DRINKS : Chocolat Chaud onctueux au cacao pur ou Matcha Chaud cérémoniel.',
   descDe:
-    'Genießen Sie bei Celiano unsere frisch zubereiteten Heißgetränke: samtige Heiße Schokolade oder feinen heißen Matcha.',
+    'Genießen Sie bei LCJ DRINKS unsere frisch zubereiteten Heißgetränke: samtige Heiße Schokolade oder feinen heißen Matcha.',
   descRu:
-    'Согрейтесь в Celiano нашими свежеприготовленными напитками: насыщенным горячим шоколадом или ароматной горячей матчей.',
+    'Согрейтесь в LCJ DRINKS нашими свежеприготовленными напитками: насыщенным горячим шоколадом или ароматной горячей матчей.',
   images: [
     DEFAULT_PROMO_AD_IMAGE,
     '/freshly-images/hd_hot_matcha.webp?v=celiano3',
@@ -60,8 +60,8 @@ export const DEFAULT_PROMO_AD = {
 };
 
 export const DEFAULT_SETTINGS: CafeSettings = {
-  cafeName: 'Celiano · Coffee & Drinks',
-  tagline: 'Good Drinks... Good Mood',
+  cafeName: 'LCJ DRINKS',
+  tagline: 'Premium Beverages & Refreshment Co.',
   logoPalette: 'aegean',
   appTheme: 'coastal_gold',
   defaultCurrency: 'EGP',
@@ -71,7 +71,7 @@ export const DEFAULT_SETTINGS: CafeSettings = {
   serviceFeePercent: 0,
   tableCount: 20,
   thermalWidth: '80mm',
-  receiptFooter: 'Celiano · Coffee & Drinks — Good Drinks... Good Mood',
+  receiptFooter: 'LCJ DRINKS · Premium Beverages & Refreshment Co.',
   soundAlertsEnabled: true,
   showContactDetails: true,
   orderAlertTone: 'maritime_bell',
@@ -2833,7 +2833,7 @@ export const INITIAL_INVENTORY: InventoryItem[] = [
     quantity: 120,
     minThreshold: 25,
     costPerUnitUsd: 0.75,
-    supplier: 'Celiano Roastery',
+    supplier: 'LCJ DRINKS Roastery',
   },
   {
     id: 'inv_milk_base',
@@ -2844,7 +2844,7 @@ export const INITIAL_INVENTORY: InventoryItem[] = [
     quantity: 85,
     minThreshold: 20,
     costPerUnitUsd: 1.1,
-    supplier: 'Celiano Creamery',
+    supplier: 'LCJ DRINKS Creamery',
   },
   {
     id: 'inv_fresh_fruits',
@@ -2921,18 +2921,18 @@ export const INITIAL_INVENTORY: InventoryItem[] = [
     quantity: 54,
     minThreshold: 15,
     costPerUnitUsd: 0.95,
-    supplier: 'Celiano Lab',
+    supplier: 'LCJ DRINKS Lab',
   },
 ];
 
 export const INITIAL_DEALS: ExclusiveDeal[] = [
   {
     id: 'deal_freshly_coastal',
-    titleAr: 'عرض سيليانو البحري · خصم 15%',
-    titleEn: 'Celiano Coastal Offer · 15% Off',
-    titleFr: 'Offre Côtière Celiano · -15%',
-    titleDe: 'Celiano Küsten-Angebot · 15% Rabatt',
-    titleRu: 'Морская акция Celiano · Скидка 15%',
+    titleAr: 'عرض LCJ DRINKS البحري · خصم 15%',
+    titleEn: 'LCJ DRINKS Coastal Offer · 15% Off',
+    titleFr: 'Offre Côtière LCJ DRINKS · -15%',
+    titleDe: 'LCJ DRINKS Küsten-Angebot · 15% Rabatt',
+    titleRu: 'Морская акция LCJ DRINKS · Скидка 15%',
     messageAr: 'استخدم كود FRESH15 للحصول على خصم 15% على الموهيتو والماتشا والآيس كوفي.',
     messageEn: 'Use code FRESH15 at checkout for 15% off Mojitos, Matcha & Iced Coffee.',
     discountPercent: 15,

@@ -1,8 +1,8 @@
 {
   "id": "/admin-app",
-  "name": "Celiano Admin",
-  "short_name": "Celiano Admin",
-  "description": "Celiano Operations & Management Console — Live orders, POS, menu management, inventory, custody, and reports.",
+  "name": "LCJ DRINKS Admin",
+  "short_name": "LCJ DRINKS Admin",
+  "description": "LCJ DRINKS Operations & Management Console — Live orders, POS, menu management, inventory, custody, and reports.",
   "theme_color": "#042433",
   "background_color": "#042433",
   "display": "standalone",
@@ -11,19 +11,19 @@
   "scope": "/",
   "icons": [
     {
-      "src": "/icons/admin-192x192.png",
+      "src": "/icons/admin-192x192.png?v=lcj1",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/admin-512x512.png",
+      "src": "/icons/admin-512x512.png?v=lcj1",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/admin-maskable-512x512.png",
+      "src": "/icons/admin-maskable-512x512.png?v=lcj1",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"

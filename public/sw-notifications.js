@@ -1,6 +1,6 @@
-// Background Notification & Push Handler for Celiano · Coffee & Drinks Service Worker
-const SW_REVISION = '2026-12-28-celiano-3';
-const ACTIVE_IMAGE_CACHE = 'celiano-images-v3-celiano3';
+// Background Notification & Push Handler for LCJ DRINKS Service Worker
+const SW_REVISION = '2026-12-29-lcj-1';
+const ACTIVE_IMAGE_CACHE = 'lcj-drinks-images-v1';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
@@ -14,10 +14,11 @@ self.addEventListener('activate', (event) => {
         await Promise.all(
           cacheNames
             .filter((name) => {
-              if (name === ACTIVE_IMAGE_CACHE || name.includes('celiano3')) return false;
+              if (name === ACTIVE_IMAGE_CACHE || name.includes('lcj-drinks-menu-v1')) return false;
               return (
                 name.includes('freshly') ||
-                name.includes('celiano-images') ||
+                name.includes('celiano') ||
+                name.includes('lcj-drinks-images') ||
                 name.includes('workbox-precache')
               );
             })
@@ -36,9 +37,9 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('push', (event) => {
   const defaultScope = (self.registration && self.registration.scope) || './';
   let payload = {
-    title: 'Celiano · Coffee & Drinks',
+    title: 'LCJ DRINKS',
     body: 'New cafe order or exclusive offer arrived.',
-    tag: 'celiano-alert',
+    tag: 'lcj-alert',
     url: defaultScope,
   };
   try {
@@ -71,11 +72,11 @@ self.addEventListener('message', (event) => {
     const defaultScope = (self.registration && self.registration.scope) || './';
     const { title, body, tag, url } = event.data.payload || {};
     event.waitUntil(
-      self.registration.showNotification(title || 'Celiano · Coffee & Drinks', {
+      self.registration.showNotification(title || 'LCJ DRINKS', {
         body: body || '',
         icon: './pwa-192x192.png',
         badge: './pwa-192x192.png',
-        tag: tag || 'celiano-order',
+        tag: tag || 'lcj-order',
         renotify: true,
         requireInteraction: true,
         silent: false,

@@ -801,28 +801,33 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
           'Freshly Premier Beveridge Co',
           'FRESHLY · Premier Beveridge Co',
           'FRESHLY',
+          'Celiano',
+          'CELIANO',
+          'Celiano · Coffee & Drinks',
+          'سيليانو',
         ]);
         const legacyFooters = new Set([
           '',
           'FRESHLY · PREMIER BEVERIDGE CO. — Good Drinks... Good Mood',
           'Freshly Premier Beveridge Co — Good Drinks... Good Mood',
           'FRESHLY · Premier Beveridge Co — Good Drinks... Good Mood',
+          'Celiano · Coffee & Drinks — Good Drinks... Good Mood',
         ]);
         const normalizedQrTitle = (raw.qrTitle || '').trim();
         const nextQrTitle =
-          /^freshly\s+menu$/i.test(normalizedQrTitle)
-            ? 'CELIANO MENU'
-            : normalizedQrTitle.replace(/FRESHLY/gi, 'Celiano');
+          /^(?:freshly|celiano)\s+menu$/i.test(normalizedQrTitle)
+            ? 'LCJ DRINKS MENU'
+            : formatBrandDisplay(normalizedQrTitle, '');
         setSettings((prev) => ({
           ...prev,
           ...raw,
           cafeName: legacyNames.has((raw.cafeName || '').trim())
-            ? 'Celiano · Coffee & Drinks'
-            : formatBrandDisplay(raw.cafeName, 'Celiano · Coffee & Drinks'),
+            ? 'LCJ DRINKS'
+            : formatBrandDisplay(raw.cafeName, 'LCJ DRINKS'),
           ...(raw.qrTitle !== undefined ? { qrTitle: nextQrTitle } : {}),
           receiptFooter: legacyFooters.has((raw.receiptFooter || '').trim())
-            ? 'Celiano · Coffee & Drinks — Good Drinks... Good Mood'
-            : formatBrandDisplay(raw.receiptFooter, 'Celiano · Coffee & Drinks — Good Drinks... Good Mood'),
+            ? 'LCJ DRINKS · Premium Beverages & Refreshment Co.'
+            : formatBrandDisplay(raw.receiptFooter, 'LCJ DRINKS · Premium Beverages & Refreshment Co.'),
           ...(raw.promoAdTitleAr !== undefined ? { promoAdTitleAr: formatBrandDisplay(raw.promoAdTitleAr, '') } : {}),
           ...(raw.promoAdTitleEn !== undefined ? { promoAdTitleEn: formatBrandDisplay(raw.promoAdTitleEn, '') } : {}),
           ...(raw.promoAdTitleFr !== undefined ? { promoAdTitleFr: formatBrandDisplay(raw.promoAdTitleFr, '') } : {}),
@@ -1404,9 +1409,9 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
         setSettings((prev) => ({
           ...prev,
           ...ls,
-          cafeName: formatBrandDisplay(ls.cafeName, prev.cafeName || 'Celiano · Coffee & Drinks'),
+          cafeName: formatBrandDisplay(ls.cafeName, prev.cafeName || 'LCJ DRINKS'),
           ...(ls.receiptFooter !== undefined
-            ? { receiptFooter: formatBrandDisplay(ls.receiptFooter, 'Celiano · Coffee & Drinks — Good Drinks... Good Mood') }
+            ? { receiptFooter: formatBrandDisplay(ls.receiptFooter, 'LCJ DRINKS · Premium Beverages & Refreshment Co.') }
             : {}),
           ...(ls.promoAdTitleEn !== undefined ? { promoAdTitleEn: formatBrandDisplay(ls.promoAdTitleEn, '') } : {}),
           ...(ls.promoAdTitleAr !== undefined ? { promoAdTitleAr: formatBrandDisplay(ls.promoAdTitleAr, '') } : {}),
@@ -4011,7 +4016,7 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
       messageAr: (deal.messageAr || deal.titleAr || 'عرض خاص').slice(0, 240),
       messageEn: (deal.messageEn || deal.titleEn || 'Special Deal').slice(0, 240),
       discountPercent: Math.min(90, Math.max(1, Number(deal.discountPercent) || 10)),
-      promoCode: (deal.promoCode || 'CELIANO').slice(0, 24),
+      promoCode: (deal.promoCode || 'LCJDRINKS').slice(0, 24),
       active: Boolean(deal.active),
       ...(deal.validDate ? { validDate: deal.validDate.slice(0, 30) } : {}),
     };
@@ -4313,7 +4318,7 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
               messageAr: (d.messageAr || d.titleAr || 'عرض خاص').slice(0, 240),
               messageEn: (d.messageEn || d.titleEn || 'Special Deal').slice(0, 240),
               discountPercent: Math.min(90, Math.max(1, Number(d.discountPercent) || 10)),
-              promoCode: (d.promoCode || 'CELIANO').slice(0, 24),
+              promoCode: (d.promoCode || 'LCJDRINKS').slice(0, 24),
               active: Boolean(d.active),
               ...(d.validDate ? { validDate: d.validDate.slice(0, 30) } : {}),
               createdAt: serverTimestamp(),
@@ -5319,11 +5324,11 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
             <CoastalLogo palette={settings.logoPalette} logoUrl={settings.logoUrl} size={64} />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-[#06283D]">Celiano · Coffee &amp; Drinks</h1>
+            <h1 className="text-xl font-bold text-[#06283D]">LCJ DRINKS</h1>
             <p className="mt-1.5 text-sm text-slate-600">
               {lang === 'ar'
                 ? 'تأكيد حساب Google للعودة إلى تطبيق الهاتف بصلاحيات الإدارة الكاملة.'
-                : 'Verify your Google account to return directly to the Celiano Android app.'}
+                : 'Verify your Google account to return directly to the LCJ DRINKS Android app.'}
             </p>
           </div>
           {bridgeErr && (
@@ -5337,7 +5342,7 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
               className="w-full min-h-[48px] px-5 rounded-xl bg-emerald-600 text-white text-sm font-bold flex items-center justify-center gap-2 hover:bg-emerald-700 transition-colors"
             >
               <span>
-                {lang === 'ar' ? 'العودة إلى تطبيق Celiano الآن' : 'Return to Celiano App Now'}
+                {lang === 'ar' ? 'العودة إلى تطبيق LCJ DRINKS الآن' : 'Return to LCJ DRINKS App Now'}
               </span>
             </a>
           ) : (
@@ -5405,14 +5410,14 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
               <div className="leading-tight min-w-0">
                 <div className="flex items-center gap-2">
                   <span
-                    className="font-pacifico text-lg sm:text-xl font-normal tracking-wide whitespace-nowrap"
+                    className="font-outfit text-lg sm:text-xl font-extrabold tracking-wide whitespace-nowrap"
                     style={{
                       background: `linear-gradient(180deg, #FFF7D1 0%, ${activeTheme.accentLightHex} 60%, ${activeTheme.accentHex} 100%)`,
                       WebkitBackgroundClip: 'text',
                       WebkitTextFillColor: 'transparent',
                     }}
                   >
-                    Celiano
+                    LCJ DRINKS
                   </span>
                   <span
                     className="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-wider text-slate-950"
@@ -5508,14 +5513,14 @@ export default function App({ mode = 'customer' }: { mode?: 'customer' | 'admin'
                 size={30}
               />
               <span
-                className="font-pacifico text-lg sm:text-xl font-normal tracking-wide whitespace-nowrap"
+                className="font-outfit text-base sm:text-lg font-extrabold tracking-wide whitespace-nowrap"
                 style={{
                   background: `linear-gradient(180deg, #FFF7D1 0%, ${activeTheme.accentLightHex} 60%, ${activeTheme.accentHex} 100%)`,
                   WebkitBackgroundClip: 'text',
                   WebkitTextFillColor: 'transparent',
                 }}
               >
-                Celiano
+                LCJ DRINKS
               </span>
             </button>
 

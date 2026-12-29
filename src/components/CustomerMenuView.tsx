@@ -51,6 +51,7 @@ import {
 import { TRANSLATIONS } from '../i18n/translations';
 import { formatMoney, getAllCurrencyEquivalents, getItemPriceInCurrency } from '../utils/currency';
 import {
+  formatBrandDisplay,
   getCategoryName,
   getDealTitle,
   getFullProductName,
@@ -1186,18 +1187,18 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
             }}
           />
 
-          {/* Celiano Spotlight / Offers & Ads — Smooth Auto-Scrolling Carousel / Ticker */}
+          {/* LCJ DRINKS Spotlight / Offers & Ads — Smooth Auto-Scrolling Carousel / Ticker */}
           <section
             aria-label={
               lang === 'ar'
-                ? 'عروض وإعلانات سيليانو المميزة'
+                ? 'عروض وإعلانات LCJ DRINKS المميزة'
                 : lang === 'fr'
-                  ? 'Offres et sélections Celiano'
+                  ? 'Offres et sélections LCJ DRINKS'
                   : lang === 'de'
-                    ? 'Celiano Angebote & Highlights'
+                    ? 'LCJ DRINKS Angebote & Highlights'
                     : lang === 'ru'
-                      ? 'Акции и предложения Celiano'
-                      : 'Celiano Spotlight & Offers'
+                      ? 'Акции и предложения LCJ DRINKS'
+                      : 'LCJ DRINKS Spotlight & Offers'
             }
             aria-roledescription="carousel"
             className="relative group"
@@ -1227,14 +1228,14 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                 {heroSlides.map((slide) => {
                   const spotlightLabel =
                     lang === 'ar'
-                      ? 'عرض سيليانو المميز'
+                      ? 'عرض LCJ DRINKS المميز'
                       : lang === 'fr'
-                        ? 'Sélection Celiano'
+                        ? 'Sélection LCJ DRINKS'
                         : lang === 'de'
-                          ? 'Celiano Highlight'
+                          ? 'LCJ DRINKS Highlight'
                           : lang === 'ru'
-                            ? 'Выбор Celiano'
-                            : 'Celiano Spotlight';
+                            ? 'Выбор LCJ DRINKS'
+                            : 'LCJ DRINKS Spotlight';
                   const viewSpotlightLabel =
                     lang === 'ar'
                       ? 'مشاهدة العرض'
@@ -1435,7 +1436,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                             />
                             <div>
                               <div
-                                className="font-pacifico text-2xl sm:text-3xl leading-none"
+                                className="font-outfit text-xl sm:text-2xl font-extrabold tracking-wide leading-none"
                                 style={{
                                   background:
                                     'linear-gradient(180deg, #FFF7D1 0%, #FCE588 55%, #E5B84B 100%)',
@@ -1443,10 +1444,10 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                                   WebkitTextFillColor: 'transparent',
                                 }}
                               >
-                                Celiano
+                                LCJ DRINKS
                               </div>
-                              <div className="text-[10px] font-bold tracking-[0.16em] uppercase text-[#FCE588]">
-                                Coffee &amp; Drinks
+                              <div className="text-[9px] font-bold tracking-[0.12em] uppercase text-[#FCE588] mt-0.5">
+                                Premium Beverages
                               </div>
                             </div>
                           </div>
@@ -2703,7 +2704,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
                 />
               </div>
               <div className="text-base font-bold" style={{ color: theme.primaryHex }}>
-                {(settings.qrTitle?.trim() || settings.cafeName || 'CELIANO MENU').replace(/FRESHLY\s+MENU/gi, 'CELIANO MENU').replace(/FRESHLY\s*[·•\-–—]?\s*PREMIER\s+BEVER(?:I|A)DGE\s+CO\.?/gi, 'Celiano').replace(/FRESHLY/gi, 'Celiano')}
+                {formatBrandDisplay(settings.qrTitle?.trim() || settings.cafeName, 'LCJ DRINKS MENU')}
               </div>
               <p className="text-xs text-slate-600">{settings.qrSubtitle?.trim() || t.singleQrSub}</p>
               <div className={`inline-flex p-4 rounded-2xl ${theme.surfaceSoftBgClass} border ${theme.surfaceBorderClass}`}>
@@ -2737,7 +2738,7 @@ export const CustomerMenuView: React.FC<CustomerMenuViewProps> = ({
               <div className="min-w-0 flex flex-col gap-0.5">
                 <div className="flex items-center gap-2 text-xs sm:text-sm font-extrabold">
                   <Sparkles className={`w-4 h-4 shrink-0 ${theme.accentTextClass}`} />
-                  <span className="truncate">{lang === 'ar' ? 'عرض سيليانو المميز' : 'Celiano Spotlight'}</span>
+                  <span className="truncate">{lang === 'ar' ? 'عرض LCJ DRINKS المميز' : 'LCJ DRINKS Spotlight'}</span>
                 </div>
                 {promoAd.autoDate && (
                   <div className={`text-[11px] font-semibold flex items-center gap-1.5 ${theme.accentTextClass} opacity-95`}>

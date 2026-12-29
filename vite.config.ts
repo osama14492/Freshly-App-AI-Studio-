@@ -21,6 +21,8 @@ export default defineConfig(() => {
         registerType: 'autoUpdate',
         includeAssets: [
           'favicon.ico',
+          'favicon.png',
+          'lcj-drinks-logo.png',
           'icon.svg',
           'apple-touch-icon.png',
           'sw-notifications.js',
@@ -38,7 +40,7 @@ export default defineConfig(() => {
         manifest: false,
         injectManifest: undefined,
         workbox: {
-          cacheId: 'celiano-menu-v3-celiano3',
+          cacheId: 'lcj-drinks-menu-v1',
           cleanupOutdatedCaches: true,
           skipWaiting: true,
           clientsClaim: true,
@@ -58,7 +60,7 @@ export default defineConfig(() => {
               urlPattern: /\/freshly-images\/.*\.(?:webp|png|jpg|jpeg)(?:\?.*)?$/i,
               handler: 'NetworkFirst',
               options: {
-                cacheName: 'celiano-images-v3-celiano3',
+                cacheName: 'lcj-drinks-images-v1',
                 networkTimeoutSeconds: 4,
                 expiration: {
                   maxEntries: 220,

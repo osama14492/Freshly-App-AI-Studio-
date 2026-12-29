@@ -1,4 +1,4 @@
-name: Deploy Live Menu to GitHub Pages (Celiano)
+name: Deploy Live Menu to GitHub Pages (LCJ DRINKS)
 
 on:
   workflow_dispatch:

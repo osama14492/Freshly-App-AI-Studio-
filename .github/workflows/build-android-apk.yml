@@ -1,4 +1,4 @@
-name: Build Updatable Android APK (Celiano Admin)
+name: Build Updatable Android APK (LCJ DRINKS Admin)
 
 on:
   workflow_dispatch:
@@ -428,7 +428,7 @@ jobs:
       - name: Upload Updatable APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Celiano-Android-APK-v${{ github.run_number }}
+          name: LCJ-DRINKS-Android-APK-v${{ github.run_number }}
           path: FRESHLY-v*-universal.apk
           retention-days: 90
 

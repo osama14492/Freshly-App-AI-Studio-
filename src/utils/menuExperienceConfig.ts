@@ -182,8 +182,8 @@ export const DEFAULT_MENU_EXPERIENCE: MenuExperienceConfig = {
     textColor: '#FFFFFF',
     messages: [
       {
-        en: 'Celiano Hot Drinks, Iced Coffee & creamy Milkshakes made to order.',
-        ar: 'مشروبات ساخنة طازجة من سيليانو، آيس كوفي مثلج، وميلك شيك كريمي يُحضّر فور طلبك.',
+        en: 'LCJ DRINKS Hot Drinks, Iced Coffee & creamy Milkshakes made to order.',
+        ar: 'مشروبات ساخنة طازجة من LCJ DRINKS، آيس كوفي مثلج، وميلك شيك كريمي يُحضّر فور طلبك.',
         fr: 'Boissons chaudes, cafés glacés et milkshakes préparés à la commande.',
         de: 'Frisch zubereitete Heißgetränke, Eiskaffee & cremige Milchshakes.',
         ru: 'Горячие напитки, айс кофе и нежные милкшейки готовятся специально для вас.',
@@ -214,7 +214,7 @@ export const DEFAULT_MENU_EXPERIENCE: MenuExperienceConfig = {
       ru: 'Какое у вас сейчас настроение?',
     },
     subtitle: {
-      en: 'Pick a vibe and we will suggest 3 Celiano favorites made fresh.',
+      en: 'Pick a vibe and we will suggest 3 LCJ DRINKS favorites made fresh.',
       ar: 'اختار مودك وهنرشحلك ٣ مشروبات طازجة تظبط يومك.',
       fr: 'Choisissez une ambiance pour 3 recommandations fraîches.',
       de: 'Wähle deinen Vibe für 3 frisch zubereitete Favoriten.',

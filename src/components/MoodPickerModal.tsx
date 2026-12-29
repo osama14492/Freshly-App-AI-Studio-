@@ -44,7 +44,7 @@ const UI_COPY: Record<
 > = {
   en: {
     bestSellersTab: 'Best Sellers',
-    bestSellersSubtitle: 'Most loved Celiano drinks right now',
+    bestSellersSubtitle: 'Most loved LCJ DRINKS favorites right now',
     addToOrder: 'Add to Order',
     viewCategory: 'View Category',
     dontShowAgain: "Don't show again this session",
@@ -55,7 +55,7 @@ const UI_COPY: Record<
   },
   ar: {
     bestSellersTab: 'الأكثر مبيعاً',
-    bestSellersSubtitle: 'أكثر مشروبات سيليانو طلباً اليوم',
+    bestSellersSubtitle: 'أكثر مشروبات LCJ DRINKS طلباً اليوم',
     addToOrder: 'أضف للطلب',
     viewCategory: 'عرض القسم',
     dontShowAgain: 'لا تُظهر هذه النافذة مجدداً في هذه الجلسة',
@@ -66,7 +66,7 @@ const UI_COPY: Record<
   },
   fr: {
     bestSellersTab: 'Meilleures Ventes',
-    bestSellersSubtitle: 'Les boissons Celiano les plus commandées',
+    bestSellersSubtitle: 'Les boissons LCJ DRINKS les plus commandées',
     addToOrder: 'Ajouter',
     viewCategory: 'Voir la catégorie',
     dontShowAgain: 'Ne plus afficher pour cette session',
@@ -77,7 +77,7 @@ const UI_COPY: Record<
   },
   de: {
     bestSellersTab: 'Bestseller',
-    bestSellersSubtitle: 'Die beliebtesten Celiano-Drinks',
+    bestSellersSubtitle: 'Die beliebtesten LCJ DRINKS Favoriten',
     addToOrder: 'Hinzufügen',
     viewCategory: 'Kategorie ansehen',
     dontShowAgain: 'In dieser Sitzung nicht mehr zeigen',
@@ -88,7 +88,7 @@ const UI_COPY: Record<
   },
   ru: {
     bestSellersTab: 'Хиты продаж',
-    bestSellersSubtitle: 'Самые популярные напитки Celiano',
+    bestSellersSubtitle: 'Самые популярные напитки LCJ DRINKS',
     addToOrder: 'В заказ',
     viewCategory: 'Открыть раздел',
     dontShowAgain: 'Не показывать снова в этой сессии',

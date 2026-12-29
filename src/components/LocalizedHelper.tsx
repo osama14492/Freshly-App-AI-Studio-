@@ -183,20 +183,23 @@ export function getItemName(item: MenuItem, lang: Language): string {
   }
 }
 
-export function formatBrandDisplay(raw?: string | null, fallback = 'Celiano'): string {
+export function formatBrandDisplay(raw?: string | null, fallback = 'LCJ DRINKS'): string {
   const trimmed = (raw || '').trim();
   if (!trimmed) return fallback;
   return trimmed
-    .replace(/FRESHLY\s*[·•\-–—]?\s*PREMIER\s+BEVER(?:I|A)DGE\s+CO\.?/gi, 'Celiano')
-    .replace(/FRESHLY\s+MENU/gi, 'CELIANO MENU')
-    .replace(/Warmth\s+Tastes\s+Better\s+at\s+Freshly/gi, 'Warmth Tastes Better at Celiano')
-    .replace(/\b(at|from|by|in|with)\s+freshly\b/gi, '$1 Celiano')
-    .replace(/\bFreshly(?='s\b)/g, 'Celiano')
+    .replace(/FRESHLY\s*[·•\-–—]?\s*PREMIER\s+BEVER(?:I|A)DGE\s+CO\.?/gi, 'LCJ DRINKS')
+    .replace(/CELIANO\s*[·•\-–—]?\s*COFFEE\s*(?:&|AND)\s*DRINKS/gi, 'LCJ DRINKS')
+    .replace(/(?:FRESHLY|CELIANO)\s+MENU/gi, 'LCJ DRINKS MENU')
+    .replace(/Warmth\s+Tastes\s+Better\s+at\s+(?:Freshly|Celiano)/gi, 'Warmth Tastes Better at LCJ DRINKS')
+    .replace(/\b(at|from|by|in|with)\s+(?:freshly|celiano)\b/gi, '$1 LCJ DRINKS')
+    .replace(/\b(?:Freshly|Celiano)(?='s\b)/gi, 'LCJ DRINKS')
+    .replace(/\bceliano\b/gi, 'LCJ DRINKS')
+    .replace(/سيليانو/g, 'LCJ DRINKS')
     .replace(
       /\bFreshly\b(?!\s+(?:crafted|made|brewed|squeezed|baked|roasted|ground|blended|prepared|pressed|cut|picked|steeped|toasted|whisked|poured|whipped|served|mixed|harvested)\b)/gi,
-      'Celiano'
+      'LCJ DRINKS'
     )
-    .replace(/فريشلي/g, 'سيليانو')
+    .replace(/فريشلي/g, 'LCJ DRINKS')
     .replace(/\s{2,}/g, ' ')
     .trim();
 }

@@ -512,20 +512,20 @@ export const PosCashierPanel: React.FC<PosCashierPanelProps> = ({
             <CoastalLogo variant="goldCrest" palette={settings.logoPalette} logoUrl={settings.logoUrl} size={42} />
             <div>
               <div
-                className="font-pacifico text-xl sm:text-2xl font-normal tracking-wide leading-tight"
+                className="font-outfit text-lg sm:text-xl font-extrabold tracking-wide leading-tight whitespace-nowrap"
                 style={{
                   background: `linear-gradient(180deg, #FFFFFF 0%, ${theme.accentLightHex} 55%, ${theme.accentHex} 100%)`,
                   WebkitBackgroundClip: 'text',
                   WebkitTextFillColor: 'transparent',
                 }}
               >
-                Celiano
+                LCJ DRINKS
               </div>
               <div
-                className="text-[10px] font-bold tracking-[0.14em] uppercase"
+                className="text-[9px] font-bold tracking-[0.12em] uppercase"
                 style={{ color: theme.accentLightHex }}
               >
-                Coffee &amp; Drinks
+                Premium Beverages
               </div>
             </div>
           </div>

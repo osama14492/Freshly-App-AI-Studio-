@@ -78,12 +78,12 @@ export const CoastalLogo: React.FC<CoastalLogoProps> = ({
     setImgFailed(false);
   }, [logoUrl]);
 
-  const activeLogoUrl = '/celiano-logo.png';
+  const activeLogoUrl = '/lcj-drinks-logo.png';
   if (activeLogoUrl && !imgFailed) {
     return (
       <img
         src={resolveAssetUrl(activeLogoUrl)}
-        alt="Celiano · Coffee & Drinks Logo"
+        alt="LCJ DRINKS Logo"
         width={size}
         height={size}
         referrerPolicy="no-referrer"
@@ -106,7 +106,7 @@ export const CoastalLogo: React.FC<CoastalLogoProps> = ({
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
         className={className}
-        aria-label="Celiano"
+        aria-label="LCJ DRINKS"
       >
         <defs>
           <linearGradient id={gradId} x1="10" y1="6" x2="54" y2="58" gradientUnits="userSpaceOnUse">
@@ -140,7 +140,7 @@ export const CoastalLogo: React.FC<CoastalLogoProps> = ({
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       className={className}
-      aria-label="Celiano · Coffee & Drinks Logo"
+      aria-label="LCJ DRINKS Logo"
     >
       <defs>
         <linearGradient id={gradId} x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">

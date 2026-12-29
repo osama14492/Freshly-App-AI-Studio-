@@ -306,7 +306,7 @@ export async function exportTextFile(
 
     if (fs?.writeFile) {
       try {
-        const docPath = `Celiano-Reports/${safeName}`;
+        const docPath = `LCJ-DRINKS-Reports/${safeName}`;
         const res = await fs.writeFile({
           path: docPath,
           data: content,
@@ -329,8 +329,8 @@ export async function exportTextFile(
           method: 'native_documents',
           locationLabel:
             lang === 'ar'
-              ? `ذاكرة الهاتف: Documents/Celiano-Reports/${safeName}`
-              : `Phone Storage: Documents/Celiano-Reports/${safeName}`,
+              ? `ذاكرة الهاتف: Documents/LCJ-DRINKS-Reports/${safeName}`
+              : `Phone Storage: Documents/LCJ-DRINKS-Reports/${safeName}`,
         };
       } catch {
         // Fallback to CACHE + Share below
@@ -873,7 +873,7 @@ export function buildAnalyticsReportHtml(params: {
         ? 'Auto Orientation: Landscape'
         : 'Auto Orientation: Portrait';
 
-  const docTitle = reportTitle || buildReportTimestampedName(`Celiano_Report`, generatedAt);
+  const docTitle = reportTitle || buildReportTimestampedName(`LCJ_DRINKS_Report`, generatedAt);
 
   const activeCustodyRemainingEgp = custodyRecords
     .filter((c) => c.status === 'active')
@@ -1451,7 +1451,7 @@ export function buildShiftZReportHtml(params: {
   const dt = shift.closedAtIso
     ? formatDateTime(shift.closedAtIso, lang)
     : formatDateTime(shift.openedAt, lang);
-  const jobTitle = buildReportTimestampedName(`Celiano_ZReport_${shift.shiftNumber}`, generatedAt);
+  const jobTitle = buildReportTimestampedName(`LCJ_DRINKS_ZReport_${shift.shiftNumber}`, generatedAt);
 
   return `<!doctype html>
 <html lang="${lang}" dir="${dir}">

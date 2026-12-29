@@ -280,7 +280,7 @@ export async function ensureNativeNotificationChannel(
     if (!ln?.createChannel) return channelId;
     await ln.createChannel({
       id: channelId,
-      name: `Celiano Orders · ${TONE_CHANNEL_LABELS[safeTone]}`,
+      name: `LCJ DRINKS Orders · ${TONE_CHANNEL_LABELS[safeTone]}`,
       description: 'Live incoming café orders and ready alerts',
       importance: 5,
       sound: `${safeTone}.wav`,
@@ -397,7 +397,7 @@ export async function startNativeBackgroundMonitor(lang: string): Promise<boolea
       .catch(() => {});
 
     const title =
-      lang === 'ar' ? 'سيليانو · مراقبة الطلبات المباشرة نشطة' : 'Celiano · Live Order Monitor Active';
+      lang === 'ar' ? 'LCJ DRINKS · مراقبة الطلبات المباشرة نشطة' : 'LCJ DRINKS · Live Order Monitor Active';
     const body =
       lang === 'ar'
         ? 'سيصلك تنبيه فوري بالصوت المختار عند وصول أي طلب جديد حتى مع قفل الشاشة'
